@@ -195,8 +195,15 @@ button:focus-visible {
 /* Botones de acción: objetivos táctiles de 64 px o más */
 .actions {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.rules {
+  margin: 8px 0 14px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
 }
 .act {
   min-height: 68px;
@@ -507,6 +514,177 @@ button:focus-visible {
 }
 .item:disabled {
   cursor: default;
+}
+
+/* Minijuego Expedición (pantalla completa) */
+.exp {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  max-width: 480px;
+  margin: 0 auto;
+  background: #3f7a3a;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+.exp-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  display: block;
+}
+.exp-hud {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 0 #1b1b2f, 0 0 3px #1b1b2f;
+}
+.exp-hp {
+  position: relative;
+  flex: 1;
+  max-width: 130px;
+  height: 18px;
+  border-radius: 9px;
+  background: #1b1b2f;
+  border: 2px solid #1b1b2f;
+  overflow: hidden;
+}
+.exp-hp i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(#ff6b7d, #e8334a);
+}
+.exp-hp span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+}
+.exp-time {
+  margin-left: auto;
+  font-size: 1.15rem;
+}
+.exp-coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 52px;
+  justify-content: flex-end;
+}
+.exp-quit {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: rgba(27, 27, 47, 0.75);
+  color: #fff;
+  font-size: 1rem;
+}
+.exp-banner {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: #fff;
+  text-shadow: 0 2px 0 #1b1b2f, 0 0 6px #1b1b2f;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0 16px;
+}
+.exp-banner.show {
+  animation: expbanner 3.2s ease-out forwards;
+}
+@keyframes expbanner {
+  0% { opacity: 0; transform: translateY(8px); }
+  12% { opacity: 1; transform: none; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.exp-hint {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 28px);
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #fff;
+  text-shadow: 0 1px 0 #1b1b2f, 0 0 4px #1b1b2f;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.joy-base,
+.joy-knob {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+}
+.joy-base {
+  width: 92px;
+  height: 92px;
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+}
+.joy-knob {
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+.exp-modal {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 8, 30, 0.65);
+}
+.exp-card {
+  width: 100%;
+  max-width: 320px;
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 20px 18px;
+  text-align: center;
+  color: #fff;
+}
+.exp-card p {
+  margin: 6px 0;
+}
+.exp-card .big {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.exp-card .reward {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #ffd166;
+  margin: 12px 0;
+}
+.exp-card .reward .coin {
+  width: 1.1em;
+  height: 1.1em;
+}
+.exp-card .btn {
+  margin-top: 10px;
 }
 
 /* Moneda dibujada con CSS (el emoji 🪙 no existe en muchos dispositivos) */

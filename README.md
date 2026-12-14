@@ -35,10 +35,18 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 - **Comida:** se paga cada vez que se ofrece (solo se cobra si el Gotchi se la come). La manzana es gratis.
 - **Juguetes:** se compran una sola vez en la Tienda y se conservan. Se empieza con la pelota (básica, gratis).
 - Las monedas y los juguetes comprados viven en `src/game/wallet.ts` (guardado `gotchi:wallet:v1`), separados del Gotchi: no se pierden si se cambia o muere.
-- **Cómo se ganan monedas:** aún no hay forma (el primer método será un minijuego por definir). Mientras, el panel ⚙️ tiene "+50" y "+500".
+- **Cómo se ganan monedas:** con la **Expedición** (botón 🗺️ Explorar). El panel "Pruebas" (⚙️) tiene además "+50" y "+500".
+
+## Expedición (minijuego)
+- Arena 2D infinita vista desde arriba. Joystick flotante con el pulgar en la mitad izquierda (en escritorio, WASD o flechas). El Gotchi ataca solo al enemigo más cercano.
+- Dura 60 s, con un jefe a los 40 s. Los enemigos (slime, murciélago, bruto, jefe) sueltan monedas, rupias (valen 5), corazones e imanes.
+- Cuesta 20 de energía al salir. Si aguantas el minuto te llevas todas las monedas; si te derrotan o abandonas, la mitad.
+- Cada tipo de Gotchi ataca distinto (`TYPE_MODS` en `src/game/expedition.ts`): fuego más daño, agua atraviesa, planta regenera, aire dispara más rápido, rayo doble disparo, hielo ralentiza, sombra roba vida, luz mayor imán, metal más vida, tierra rocas lentas y potentes.
+- Lógica pura en `src/game/expedition.ts`; dibujo, entrada y HUD en `src/components/Expedition.tsx`; arte de enemigos y botín en `src/sprites/items.js`.
 
 ## Estructura
 - `src/game/engine.ts`: lógica pura del Tamagotchi (sin React), fácil de probar.
+- `src/game/expedition.ts`: lógica pura del minijuego de expedición.
 - `src/game/wallet.ts`: monedas y juguetes comprados (economía del jugador).
 - `src/game/storage.ts`: guardado local.
 - `src/components/`: `GotchiGame` (pantalla), `Stage` (canvas animado), `Sprite`, `ItemIcon`.
@@ -51,5 +59,5 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
   cuándo ocurrirá cada evento y envía al servidor esas horas más la suscripción Web Push (claves VAPID); el servidor
   las guarda (Neon) y avisa a su hora, recalculando cuando el usuario abre la app. En iPhone exige iOS 16.4+ con la app
   instalada. Vercel Hobby solo permite un cron al día, así que hace falta un cron externo o una cola con retraso (QStash).
-- Ganar monedas: minijuego (por definir) y reequilibrar precios cuando exista.
+- Expedición: ajustar dificultad y monedas por partida, reequilibrar los precios de la tienda, y que los juguetes den algún bonus en la expedición.
 - Servidor/cuentas y combates (fase 2). Estilo de combate aún por decidir.

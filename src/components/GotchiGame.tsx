@@ -7,8 +7,10 @@ import {
   advance,
   ageLabel,
   CALL_TEXT,
+  canExplore,
   canPlay,
   clean,
+  EXPEDITION_ENERGY,
   EVENT_TEXT,
   feed,
   finishPlay,
@@ -19,6 +21,7 @@ import {
   scold,
   speciesOf,
   stageOf,
+  startExpedition,
   toggleSleep,
   type ActionResult,
   type Pet,
@@ -28,9 +31,11 @@ import { clearPet, loadPet, loadWallet, savePet, saveWallet } from '@/game/stora
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
 import { Stage } from './Stage';
+import { Expedition } from './Expedition';
+import { TYPE_MODS } from '@/game/expedition';
 import { ItemIcon } from './ItemIcon';
 
-type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'debug';
+type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug';
 const SPEEDS = [1, 60, 600, 3600];
 const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
@@ -44,6 +49,7 @@ export function GotchiGame() {
   const [pending, setPending] = useState<null | 'random' | number>(null);
 
   const [wallet, setWallet] = useState<Wallet>(newWallet);
+  const [exploring, setExploring] = useState(false);
 
   const petRef = useRef<Pet | null>(null);
   const walletRef = useRef<Wallet>(wallet);
@@ -200,6 +206,32 @@ export function GotchiGame() {
     setModal('toys');
   };
 
+  const openExplore = () => {
+    const cur = petRef.current;
+    if (!cur) return;
+    const why = canExplore(cur);
+    if (why) {
+      say(why);
+      navigator.vibrate?.([30, 40, 30]);
+      play('refuse');
+      return;
+    }
+    setModal('explore');
+  };
+
+  const startExplore = () => {
+    const r = run(startExpedition);
+    if (!r?.ok) return setModal(null);
+    setModal(null);
+    setExploring(true);
+  };
+
+  const finishExplore = (coins: number) => {
+    setExploring(false);
+    if (coins > 0) commitWallet(addCoins(walletRef.current, coins));
+    say(coins > 0 ? `¡Vuelve de la expedición con ${coins} monedas!` : 'Vuelve de la expedición con las manos vacías.');
+  };
+
   const hatch = (speciesId?: number) => {
     const fresh = newPet(speciesId);
     commit(fresh);
@@ -240,9 +272,6 @@ export function GotchiGame() {
         <div className="top-right">
           <button className="coins" aria-label={`${wallet.coins} monedas. Abrir tienda`} onClick={() => setModal('shop')}>
             <Coin /> {wallet.coins}
-          </button>
-          <button className="icon-btn" aria-label="Opciones de prueba" onClick={() => setModal('debug')}>
-            ⚙️
           </button>
         </div>
       </header>
@@ -309,7 +338,9 @@ export function GotchiGame() {
         <ActionBtn icon="💊" label="Medicina" onClick={doMedicine} />
         <ActionBtn icon="☝️" label="Regañar" onClick={doScold} />
         <ActionBtn icon="🛒" label="Tienda" onClick={() => setModal('shop')} />
+        <ActionBtn icon="🗺️" label="Explorar" onClick={openExplore} />
         <ActionBtn icon="📊" label="Estado" onClick={() => setModal('status')} />
+        <ActionBtn icon="⚙️" label="Pruebas" onClick={() => setModal('debug')} />
       </nav>
 
       {modal === 'food' && (
@@ -348,6 +379,29 @@ export function GotchiGame() {
           </button>
         </Sheet>
       )}
+
+      {modal === 'explore' && (
+        <Sheet title="Expedición" onClose={() => setModal(null)}>
+          <p>
+            {species.name} sale a explorar: un mapa infinito con enemigos. Muévelo con el pulgar izquierdo; él ataca solo.
+            Recoge las monedas que sueltan los enemigos y aguanta un minuto.
+          </p>
+          <ul className="rules">
+            <li>
+              ⚡ Gasta {EXPEDITION_ENERGY} de energía al salir (te quedan {Math.round(pet.energy)}).
+            </li>
+            <li>
+              {type.emoji} Ataque de {type.label}: {TYPE_MODS[species.type]?.label ?? 'básico'}.
+            </li>
+            <li>Si aguantas el minuto, te llevas todas las monedas; si te derrotan, la mitad.</li>
+          </ul>
+          <button className="btn primary wide" onClick={startExplore}>
+            🗺️ ¡Salir de expedición!
+          </button>
+        </Sheet>
+      )}
+
+      {exploring && <Expedition speciesId={pet.speciesId} onFinish={finishExplore} />}
 
       {modal === 'shop' && (
         <Sheet title="Tienda" onClose={() => setModal(null)}>

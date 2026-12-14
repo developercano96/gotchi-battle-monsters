@@ -236,6 +236,22 @@ export function finishPlay(p: Pet, toy: ToyItem): ActionResult {
   };
 }
 
+/** Energía que cuesta salir de expedición (se cobra al empezar, aunque se abandone). */
+export const EXPEDITION_ENERGY = 20;
+
+export function canExplore(p: Pet): string | null {
+  const b = blocked(p);
+  if (b) return b;
+  if (p.energy < EXPEDITION_ENERGY) return 'Está muy cansado para salir de expedición.';
+  return null;
+}
+
+export function startExpedition(p: Pet): ActionResult {
+  const why = canExplore(p);
+  if (why) return refuse(p, why);
+  return { pet: { ...p, energy: clamp(p.energy - EXPEDITION_ENERGY) }, msg: '¡A la expedición!', ok: true };
+}
+
 export function clean(p: Pet): ActionResult {
   if (!p.alive) return refuse(p, 'Tu Gotchi ya no está...');
   if (p.poop === 0 && p.hygiene >= 95) return refuse(p, 'Ya está limpio.');
