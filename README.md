@@ -41,6 +41,10 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 - `scripts/`: `render-sheet.mjs` (hoja PNG de los Gotchi, `npm run sprites:sheet`), `render-items.mjs` y `make-icons.mjs`.
 
 ## Pendiente
-- Evolución según los cuidados, notificaciones, sonido, minijuegos extra.
+- Evolución según los cuidados, sonido.
+- **Notificaciones push** (hambre, caca, enfermedad), junto con el backend de la fase 2: la app calcula con el motor
+  cuándo ocurrirá cada evento y envía al servidor esas horas más la suscripción Web Push (claves VAPID); el servidor
+  las guarda (Neon) y avisa a su hora, recalculando cuando el usuario abre la app. En iPhone exige iOS 16.4+ con la app
+  instalada. Vercel Hobby solo permite un cron al día, así que hace falta un cron externo o una cola con retraso (QStash).
 - Tienda: monedas, inventario y pantalla de compra (los objetos y precios ya existen).
 - Servidor/cuentas y combates (fase 2). Estilo de combate aún por decidir.
