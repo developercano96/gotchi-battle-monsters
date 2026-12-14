@@ -1,0 +1,186 @@
+// Arte pixel de objetos (comida, juguetes, medicina, cacas) y efectos pequeños.
+// Los objetos se dibujan con el mismo motor de formas que los Gotchi, en cuadrículas de 24x24.
+// Los efectos (corazones, burbujas...) son mapas de bits en texto.
+import { createCanvas } from './engine.js';
+
+// ───────────── COMIDA ─────────────
+function apple(c) {
+  c.circle(12, 14, 8, '#e03a3a');
+  c.ellipse(8, 11, 2.2, 2.6, '#ff8a8a');
+  c.rect(12, 3, 13, 7, '#6a3a1a');
+  c.poly([[13, 5], [19, 2], [17, 8]], '#4cae4c');
+}
+function onigiri(c) {
+  c.poly([[12, 3], [21, 19], [3, 19]], '#f8f8f0');
+  c.ellipse(12, 17, 9, 3, '#f8f8f0');
+  c.rect(7, 15, 17, 20, '#1f3a2f');
+  c.rect(10, 8, 11, 9, '#d8d8cc');
+}
+function fish(c) {
+  c.poly([[18, 12], [23, 6], [23, 18]], '#4a8ed8');
+  c.ellipse(11, 12, 8, 5.5, '#6aaee8');
+  c.ellipse(11, 14.5, 6, 2, '#bfe0ff');
+  c.rect(5, 10, 6, 11, '#111');
+  c.rect(12, 8, 12, 12, '#4a8ed8');
+}
+function burger(c) {
+  c.ellipse(12, 8, 9, 5, '#e0a050');
+  c.px(8, 6, '#f8e0b0').px(12, 5, '#f8e0b0').px(15, 7, '#f8e0b0').px(10, 8, '#f8e0b0');
+  c.rect(3, 12, 21, 13, '#5cc050');
+  c.rect(3, 14, 21, 16, '#6a3a1a');
+  c.rect(4, 17, 20, 17, '#f8d030');
+  c.ellipse(12, 19, 9, 2.5, '#e0a050');
+}
+function pizza(c) {
+  c.poly([[3, 5], [21, 5], [12, 22]], '#f8c840');
+  c.rect(3, 4, 21, 6, '#d89038');
+  c.circle(9, 10, 2.3, '#d8352a').circle(15, 10, 2.3, '#d8352a').circle(12, 15, 2, '#d8352a');
+}
+function icecream(c) {
+  c.poly([[6, 12], [18, 12], [12, 23]], '#e8b070');
+  c.circle(12, 9, 6.5, '#f8a8c8');
+  c.ellipse(12, 12, 7.5, 2.5, '#f8a8c8');
+  c.px(9, 7, '#fff').px(10, 7, '#fff');
+  c.circle(12, 2.5, 1.5, '#d8352a');
+}
+function cupcake(c) {
+  c.poly([[5, 13], [19, 13], [17, 22], [7, 22]], '#5a9ae8');
+  c.rect(9, 14, 9, 21, '#3a7ad0').rect(14, 14, 14, 21, '#3a7ad0');
+  c.ellipse(12, 12, 8.5, 3.5, '#f8a8c8');
+  c.circle(12, 7, 4, '#f8a8c8');
+  c.circle(12, 3, 1.7, '#d8352a');
+}
+function candy(c) {
+  c.poly([[8, 12], [1, 6], [1, 18]], '#f8a8d0');
+  c.poly([[16, 12], [23, 6], [23, 18]], '#f8a8d0');
+  c.ellipse(12, 12, 6, 5, '#e8408a');
+  c.line(8, 14, 14, 9, '#ffd0e8', 1);
+}
+function cookie(c) {
+  c.circle(12, 12, 9, '#d8a050');
+  c.circle(8, 8, 1.4, '#5a3418').circle(15, 9, 1.4, '#5a3418').circle(10, 15, 1.4, '#5a3418').circle(16, 16, 1.2, '#5a3418');
+}
+
+// ───────────── JUGUETES ─────────────
+function ball(c) {
+  c.circle(12, 12, 9, '#e8483a');
+  c.ellipse(12, 12, 4, 9, '#f8f0e0');
+  c.ellipse(12, 12, 1.5, 9, '#3a6ae8');
+  c.px(7, 7, '#fff').px(8, 7, '#fff');
+}
+function duck(c) {
+  c.ellipse(11, 16, 9, 5, '#f8d84a');
+  c.circle(16, 9, 4.5, '#f8d84a');
+  c.poly([[19, 8], [23, 9.5], [19, 11]], '#f08a20');
+  c.rect(17, 7, 17, 8, '#111');
+  c.ellipse(9, 16, 4, 2.5, '#e8c030');
+}
+function blocks(c) {
+  c.rect(2, 13, 11, 22, '#e8483a');
+  c.rect(12, 13, 21, 22, '#3a7ae8');
+  c.rect(7, 3, 16, 12, '#f8c830');
+  c.rect(5, 16, 8, 19, '#fff').rect(15, 16, 18, 19, '#fff').rect(10, 6, 13, 9, '#fff');
+}
+function top(c) {
+  c.rect(11, 1, 12, 5, '#d8a050');
+  c.ellipse(12, 9, 9, 3.5, '#e8483a');
+  c.poly([[3, 10], [21, 10], [12, 23]], '#3a7ae8');
+  c.rect(8, 13, 16, 14, '#f8c830');
+}
+function teddy(c) {
+  c.circle(6, 5, 3, '#b57a4a').circle(18, 5, 3, '#b57a4a');
+  c.ellipse(12, 19, 7, 5, '#b57a4a');
+  c.circle(12, 10, 7, '#b57a4a');
+  c.ellipse(12, 12, 3.5, 2.5, '#e8c090');
+  c.rect(9, 8, 9, 9, '#111').rect(15, 8, 15, 9, '#111').rect(12, 11, 12, 11, '#111');
+}
+function gameConsole(c) {
+  c.rect(2, 4, 21, 19, '#7a5ae8');
+  c.rect(5, 7, 18, 13, '#bff0c0');
+  c.rect(5, 16, 9, 16, '#2a2a40').rect(7, 14, 7, 18, '#2a2a40');
+  c.rect(15, 16, 16, 17, '#e8483a').rect(18, 15, 19, 16, '#f8c830');
+  c.rect(9, 9, 10, 10, '#2a6a3a').rect(13, 10, 14, 11, '#2a6a3a');
+}
+
+// ───────────── OTROS ─────────────
+function pill(c) {
+  c.ellipse(12, 12, 10, 4.5, '#f4f4f4');
+  c.ellipse(7.5, 12, 5.5, 4.5, '#e8334a');
+  c.rect(5, 10, 6, 10, '#ff9aa8');
+}
+function poop(c) {
+  c.ellipse(7, 10, 6, 3, '#8a5a2a');
+  c.ellipse(7, 6.5, 4.5, 2.8, '#9a6a34');
+  c.ellipse(7, 3.5, 2.6, 2, '#a87a40');
+  c.rect(5, 6, 5, 7, '#fff').rect(9, 6, 9, 7, '#fff');
+  c.px(5, 7, '#111').px(9, 7, '#111');
+}
+
+const SHAPES = {
+  apple: [24, apple], onigiri: [24, onigiri], fish: [24, fish], burger: [24, burger], pizza: [24, pizza],
+  icecream: [24, icecream], cupcake: [24, cupcake], candy: [24, candy], cookie: [24, cookie],
+  ball: [24, ball], duck: [24, duck], blocks: [24, blocks], top: [24, top], teddy: [24, teddy], console: [24, gameConsole],
+  pill: [24, pill], poop: [14, poop],
+};
+
+// ───────────── EFECTOS (mapas de bits) ─────────────
+const BITMAPS = {
+  heart: { rows: ['.##.##.', '#o#####', '#######', '.#####.', '..###..', '...#...'], pal: { '#': '#e8334a', o: '#ff9aa8' } },
+  note: { rows: ['...#..', '...##.', '...#.#', '...#..', '.###..', '####..', '.##...'], pal: { '#': '#7a5ae8' } },
+  sparkle: { rows: ['..#..', '..#..', '##o##', '..#..', '..#..'], pal: { '#': '#ffd23f', o: '#ffffff' } },
+  plus: { rows: ['..#..', '..#..', '#####', '..#..', '..#..'], pal: { '#': '#5fd38d' } },
+  z: { rows: ['#####', '...#.', '..#..', '.#...', '#####'], pal: { '#': '#e8e4ff' } },
+  bang: { rows: ['##', '##', '##', '##', '..', '##'], pal: { '#': '#e8334a' } },
+  cross: { rows: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'], pal: { '#': '#e8334a' } },
+  drop: { rows: ['.#.', '###', '###', '.#.'], pal: { '#': '#6ad84a' } },
+  bubble: { rows: ['..###..', '.#...#.', '#..o..#', '#.....#', '#.....#', '.#...#.', '..###..'], pal: { '#': '#7fb8e8', o: '#ffffff' }, outline: false },
+  bubbleSmall: { rows: ['.##.', '#o.#', '#..#', '.##.'], pal: { '#': '#7fb8e8', o: '#ffffff' }, outline: false },
+};
+
+function fromBitmap({ rows, pal, outline = true }) {
+  const pad = outline ? 1 : 0;
+  const w = rows[0].length + pad * 2;
+  const h = rows.length + pad * 2;
+  const pixels = new Array(w * h).fill(null);
+  rows.forEach((row, y) => {
+    [...row].forEach((ch, x) => {
+      if (pal[ch]) pixels[(y + pad) * w + x + pad] = pal[ch];
+    });
+  });
+  if (outline) {
+    const filled = pixels.map((p) => p !== null);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (filled[y * w + x]) continue;
+        const n =
+          (x > 0 && filled[y * w + x - 1]) || (x < w - 1 && filled[y * w + x + 1]) ||
+          (y > 0 && filled[(y - 1) * w + x]) || (y < h - 1 && filled[(y + 1) * w + x]);
+        if (n) pixels[y * w + x] = '#1b1b2f';
+      }
+    }
+  }
+  return { w, h, pixels };
+}
+
+const cache = new Map();
+
+/** Devuelve { w, h, pixels } (colores hex o null) del objeto o efecto `id`. */
+export function getArt(id) {
+  if (cache.has(id)) return cache.get(id);
+  let art;
+  if (SHAPES[id]) {
+    const [size, draw] = SHAPES[id];
+    const c = createCanvas(size);
+    draw(c);
+    c.finish();
+    art = { w: size, h: size, pixels: c.pixels };
+  } else if (BITMAPS[id]) {
+    art = fromBitmap(BITMAPS[id]);
+  } else {
+    throw new Error(`Arte desconocido: ${id}`);
+  }
+  cache.set(id, art);
+  return art;
+}
+
+export const ART_IDS = [...Object.keys(SHAPES), ...Object.keys(BITMAPS)];

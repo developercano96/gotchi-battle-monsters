@@ -1,0 +1,462 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CREATURES, TYPES } from '@/sprites/creatures';
+import type { ActionKind, StageAction } from '@/sprites/animator';
+import {
+  advance,
+  ageLabel,
+  CALL_TEXT,
+  canPlay,
+  clean,
+  EVENT_TEXT,
+  feed,
+  finishPlay,
+  HOUR,
+  medicine,
+  newPet,
+  OFFLINE_CAP_MS,
+  scold,
+  speciesOf,
+  stageOf,
+  toggleSleep,
+  type ActionResult,
+  type Pet,
+} from '@/game/engine';
+import { FOODS, TOYS, toyById, type FoodItem, type ToyItem } from '@/game/items';
+import { clearPet, loadPet, savePet } from '@/game/storage';
+import { Sprite } from './Sprite';
+import { Stage } from './Stage';
+import { ItemIcon } from './ItemIcon';
+import { MiniGame } from './MiniGame';
+
+type Modal = null | 'status' | 'food' | 'toys' | 'play' | 'debug';
+const SPEEDS = [1, 60, 600, 3600];
+const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
+
+export function GotchiGame() {
+  const [pet, setPet] = useState<Pet | null>(null);
+  const [speed, setSpeed] = useState(1);
+  const [modal, setModal] = useState<Modal>(null);
+  const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
+  const [anim, setAnim] = useState<StageAction | null>(null);
+  const [toyId, setToyId] = useState('ball');
+  // Sustituir al Gotchi actual pierde la partida: siempre se confirma.
+  const [pending, setPending] = useState<null | 'random' | number>(null);
+
+  const petRef = useRef<Pet | null>(null);
+  const speedRef = useRef(1);
+  const lastRef = useRef(0);
+  const animId = useRef(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const say = useCallback((text: string) => {
+    setToast({ text, id: Date.now() });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const commit = useCallback((next: Pet) => {
+    petRef.current = next;
+    setPet(next);
+    savePet(next);
+  }, []);
+
+  const play = useCallback((kind: ActionKind, extra: Partial<StageAction> = {}) => {
+    setAnim({ id: ++animId.current, kind, t0: Date.now(), ...extra });
+  }, []);
+
+  // Carga inicial: recupera el Gotchi guardado (con el tiempo transcurrido) o crea uno al azar.
+  useEffect(() => {
+    const saved = loadPet();
+    const now = Date.now();
+    lastRef.current = now;
+    if (saved) {
+      const elapsed = Math.min(now - saved.savedAt, OFFLINE_CAP_MS);
+      const r = advance(saved.pet, elapsed);
+      commit(r.pet);
+      if (elapsed > 5 * 60_000) say(`Has estado fuera ${Math.round(elapsed / 60_000)} min. Mira cómo está.`);
+    } else {
+      const fresh = newPet();
+      commit(fresh);
+      say(`¡Ha nacido ${speciesOf(fresh.speciesId).name}!`);
+    }
+  }, [commit, say]);
+
+  // Reloj del juego: una vez por segundo avanza el tiempo (real × velocidad de pruebas).
+  useEffect(() => {
+    const id = setInterval(() => {
+      const cur = petRef.current;
+      if (!cur) return;
+      const now = Date.now();
+      const real = Math.min(now - lastRef.current, OFFLINE_CAP_MS);
+      lastRef.current = now;
+      const r = advance(cur, real * speedRef.current);
+      if (r.pet !== cur) commit(r.pet);
+      const first = r.events.find((e) => e !== 'call') ?? r.events[0];
+      if (first) say(EVENT_TEXT[first]);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [commit, say]);
+
+  const changeSpeed = (s: number) => {
+    speedRef.current = s;
+    setSpeed(s);
+  };
+
+  /** Aplica una acción al Gotchi y devuelve su resultado (la animación la elige quien llama). */
+  const run = (fn: (p: Pet) => ActionResult): ActionResult | null => {
+    const cur = petRef.current;
+    if (!cur) return null;
+    const r = fn(cur);
+    if (r.pet !== cur) commit(r.pet);
+    say(r.msg);
+    navigator.vibrate?.(r.ok ? 12 : [30, 40, 30]);
+    return r;
+  };
+
+  const doFeed = (food: FoodItem) => {
+    setModal(null);
+    const r = run((p) => feed(p, food));
+    play(r?.ok ? 'eat' : 'refuse', { itemId: food.id });
+  };
+
+  const doClean = () => {
+    const before = petRef.current?.poop ?? 0;
+    const r = run(clean);
+    play(r?.ok ? 'clean' : 'refuse', { poopBefore: before });
+  };
+
+  const doMedicine = () => {
+    const r = run(medicine);
+    play(r?.ok ? 'medicine' : 'refuse');
+  };
+
+  const doScold = () => {
+    const r = run(scold);
+    play(r?.ok ? 'scold' : 'refuse');
+  };
+
+  const doSleep = () => {
+    const wasSleeping = petRef.current?.sleeping;
+    const r = run(toggleSleep);
+    if (!r?.ok) play('refuse');
+    else if (wasSleeping) play('wake');
+    else setAnim(null);
+  };
+
+  const pickToy = (toy: ToyItem) => {
+    const cur = petRef.current;
+    if (!cur) return;
+    const why = canPlay(cur);
+    if (why) {
+      say(why);
+      navigator.vibrate?.([30, 40, 30]);
+      setModal(null);
+      play('refuse');
+      return;
+    }
+    setToyId(toy.id);
+    setModal('play');
+  };
+
+  const openToys = () => {
+    const cur = petRef.current;
+    if (!cur) return;
+    const why = canPlay(cur);
+    if (why) {
+      say(why);
+      navigator.vibrate?.([30, 40, 30]);
+      play('refuse');
+      return;
+    }
+    setModal('toys');
+  };
+
+  const hatch = (speciesId?: number) => {
+    const fresh = newPet(speciesId);
+    commit(fresh);
+    setPending(null);
+    setModal(null);
+    setAnim(null);
+    say(`¡Ha nacido ${speciesOf(fresh.speciesId).name}!`);
+  };
+
+  const force = (patch: Partial<Pet>) => {
+    if (petRef.current) commit({ ...petRef.current, ...patch });
+  };
+
+  if (!pet) return <main className="app loading">Cargando…</main>;
+
+  const species = speciesOf(pet.speciesId);
+  const type = TYPES[species.type as keyof typeof TYPES];
+  const stage = stageOf(pet.ageMs);
+  const call = pet.callKind ? CALL_TEXT[pet.callKind] : null;
+
+  const stats = [
+    { icon: '🍖', label: 'Comida', v: pet.hunger },
+    { icon: '😊', label: 'Ánimo', v: pet.happiness },
+    { icon: '⚡', label: 'Energía', v: pet.energy },
+    { icon: '🛁', label: 'Higiene', v: pet.hygiene },
+    { icon: '❤️', label: 'Salud', v: pet.health },
+  ];
+
+  return (
+    <main className="app">
+      <header className="top">
+        <div>
+          <div className="name">{species.name}</div>
+          <div className="sub">
+            {type.emoji} {type.label} · {stage} · {ageLabel(pet.ageMs)}
+          </div>
+        </div>
+        <button className="icon-btn" aria-label="Opciones de prueba" onClick={() => setModal('debug')}>
+          ⚙️
+        </button>
+      </header>
+
+      <section className="stats" aria-label="Estado">
+        {stats.map((s) => (
+          <div key={s.label} className={`stat ${s.v < 25 ? 'low' : ''}`}>
+            <div className="stat-icon" aria-hidden>
+              {s.icon}
+            </div>
+            <div className="bar" role="meter" aria-label={s.label} aria-valuenow={Math.round(s.v)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${s.v}%` }} />
+            </div>
+            <div className="stat-label">{s.label}</div>
+          </div>
+        ))}
+      </section>
+
+      <section className={`scene ${pet.sleeping ? 'night' : 'day'}`}>
+        {call && pet.alive && (
+          <div className="call" role="status">
+            <span>{call.icon}</span> {call.text}
+          </div>
+        )}
+        <div className="ground" />
+        <Stage
+          state={{
+            speciesId: pet.speciesId,
+            scale: STAGE_SCALE[stage],
+            sleeping: pet.sleeping,
+            sick: pet.sick,
+            alive: pet.alive,
+            poop: pet.poop,
+            action: anim,
+          }}
+          onActionDone={(id) => setAnim((a) => (a?.id === id ? null : a))}
+        />
+        {!pet.alive && (
+          <div className="gone-card">
+            <p className="big">
+              {species.name} se ha ido por {pet.diedOf}.
+            </p>
+            <p className="muted">Cuida mejor del siguiente.</p>
+            <button className="btn primary wide" onClick={() => hatch()}>
+              🥚 Nuevo Gotchi
+            </button>
+          </div>
+        )}
+      </section>
+
+      <div className="toast-slot" aria-live="polite">
+        {toast && (
+          <div key={toast.id} className="toast">
+            {toast.text}
+          </div>
+        )}
+      </div>
+
+      <nav className="actions" aria-label="Acciones">
+        <ActionBtn icon="🍖" label="Comer" onClick={() => setModal('food')} />
+        <ActionBtn icon="🎮" label="Jugar" onClick={openToys} />
+        <ActionBtn icon="🛁" label="Limpiar" onClick={doClean} />
+        <ActionBtn icon={pet.sleeping ? '☀️' : '💡'} label={pet.sleeping ? 'Despertar' : 'Luz'} onClick={doSleep} />
+        <ActionBtn icon="💊" label="Medicina" onClick={doMedicine} />
+        <ActionBtn icon="☝️" label="Regañar" onClick={doScold} />
+        <ActionBtn icon="🛒" label="Tienda" onClick={() => say('La tienda llegará pronto: comprarás comida y juguetes con monedas del juego.')} />
+        <ActionBtn icon="📊" label="Estado" onClick={() => setModal('status')} />
+      </nav>
+
+      {modal === 'food' && (
+        <Sheet title="¿Qué le das de comer?" onClose={() => setModal(null)}>
+          <h3>Comidas</h3>
+          <div className="items">
+            {FOODS.filter((f) => f.kind === 'meal').map((f) => (
+              <FoodCard key={f.id} food={f} onPick={doFeed} />
+            ))}
+          </div>
+          <h3>Golosinas</h3>
+          <div className="items">
+            {FOODS.filter((f) => f.kind === 'snack').map((f) => (
+              <FoodCard key={f.id} food={f} onPick={doFeed} />
+            ))}
+          </div>
+          <p className="muted">Las golosinas alegran más, pero engordan y pueden poner malo a un Gotchi gordito.</p>
+        </Sheet>
+      )}
+
+      {modal === 'toys' && (
+        <Sheet title="¿Con qué juega?" onClose={() => setModal(null)}>
+          <div className="items">
+            {TOYS.map((t) => (
+              <button key={t.id} className="item" onClick={() => pickToy(t)}>
+                <ItemIcon id={t.id} className="item-icon" />
+                <span className="item-name">{t.name}</span>
+                <span className="item-fx">
+                  {t.happiness > 0 ? `😊 +${t.happiness}` : 'Básico'}
+                  {t.energy < 0 ? ' · cansa menos' : t.energy > 0 ? ' · cansa más' : ''}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+
+      {modal === 'play' && (
+        <MiniGame
+          speciesId={pet.speciesId}
+          onCancel={() => setModal(null)}
+          onFinish={(wins) => {
+            const toy = toyById(toyId);
+            setModal(null);
+            run((p) => finishPlay(p, wins, toy));
+            play('play', { itemId: toy.id });
+          }}
+        />
+      )}
+
+      {modal === 'status' && (
+        <Sheet title="Estado" onClose={() => setModal(null)}>
+          <dl className="kv">
+            <dt>Etapa</dt>
+            <dd>{stage}</dd>
+            <dt>Edad</dt>
+            <dd>{ageLabel(pet.ageMs)}</dd>
+            <dt>Peso</dt>
+            <dd>
+              {pet.weight} g {pet.weight >= 16 ? '· ¡gordito!' : ''}
+            </dd>
+            <dt>Disciplina</dt>
+            <dd>{Math.round(pet.discipline)} / 100</dd>
+            <dt>Errores de cuidado</dt>
+            <dd>{pet.careMistakes}</dd>
+            <dt>Enfermo</dt>
+            <dd>{pet.sick ? 'Sí 🤒' : 'No'}</dd>
+          </dl>
+          <p className="muted">
+            Los errores de cuidado (no atender una llamada en 30 min) afectarán a la evolución cuando la añadamos.
+          </p>
+        </Sheet>
+      )}
+
+      {modal === 'debug' && (
+        <Sheet title="Opciones de prueba" onClose={() => { setModal(null); setPending(null); }}>
+          <h3>Velocidad del tiempo</h3>
+          <div className="chips">
+            {SPEEDS.map((s) => (
+              <button key={s} className={`chip ${speed === s ? 'on' : ''}`} onClick={() => changeSpeed(s)}>
+                {s === 1 ? 'Normal' : `×${s}`}
+              </button>
+            ))}
+          </div>
+          <p className="muted">
+            {speed === 1 ? 'Tiempo real.' : `1 segundo real = ${speed >= 3600 ? '1 hora' : speed >= 600 ? '10 min' : '1 min'} de juego.`} Un día de juego ={' '}
+            {Math.round((24 * HOUR) / 1000 / speed)} s.
+          </p>
+
+          <h3>Forzar situaciones</h3>
+          <div className="chips">
+            <button className="chip" onClick={() => force({ hunger: 10 })}>Hambre</button>
+            <button className="chip" onClick={() => force({ poop: 2, hygiene: 40 })}>Cacas</button>
+            <button className="chip" onClick={() => force({ sick: true })}>Enfermar</button>
+            <button className="chip" onClick={() => force({ energy: 10 })}>Cansancio</button>
+            <button className="chip" onClick={() => force({ happiness: 10 })}>Tristeza</button>
+            <button className="chip" onClick={() => force({ callKind: 'mischief', callSince: pet.ageMs })}>Travesura</button>
+            <button className="chip" onClick={() => force({ ageMs: pet.ageMs + 12 * HOUR })}>+12 h de edad</button>
+          </div>
+
+          <h3>Elegir Gotchi</h3>
+          <div className="picker">
+            {CREATURES.map((c) => (
+              <button key={c.id} className={`pick ${c.id === pet.speciesId ? 'on' : ''}`} onClick={() => setPending(c.id)} aria-label={`Nuevo ${c.name}`}>
+                <Sprite speciesId={c.id} className="pick-sprite" />
+                <span>{c.name}</span>
+              </button>
+            ))}
+          </div>
+
+          <h3>Reiniciar</h3>
+          <button className="btn danger wide" onClick={() => setPending('random')}>
+            Reiniciar con un Gotchi aleatorio
+          </button>
+
+          {pending !== null && (
+            <div className="confirm" role="alertdialog" aria-label="Confirmar cambio de Gotchi">
+              <p>
+                Se perderá {species.name} ({ageLabel(pet.ageMs)} de vida) y empezará{' '}
+                {pending === 'random' ? 'un Gotchi aleatorio' : speciesOf(pending).name}. No se puede deshacer.
+              </p>
+              <div className="row2">
+                <button className="btn ghost" onClick={() => setPending(null)}>
+                  Cancelar
+                </button>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    clearPet();
+                    hatch(pending === 'random' ? undefined : pending);
+                  }}
+                >
+                  Sí, cambiar
+                </button>
+              </div>
+            </div>
+          )}
+        </Sheet>
+      )}
+    </main>
+  );
+}
+
+function FoodCard({ food, onPick }: { food: FoodItem; onPick: (f: FoodItem) => void }) {
+  return (
+    <button className="item" onClick={() => onPick(food)}>
+      <ItemIcon id={food.id} className="item-icon" />
+      <span className="item-name">{food.name}</span>
+      <span className="item-fx">
+        {food.hunger > 0 ? `🍖 +${food.hunger} ` : ''}😊 +{food.happiness}
+        {food.weight >= 3 ? ' ⚖️' : ''}
+      </span>
+    </button>
+  );
+}
+
+function ActionBtn({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+  return (
+    <button className="act" onClick={onClick}>
+      <span className="act-icon" aria-hidden>
+        {icon}
+      </span>
+      <span className="act-label">{label}</span>
+    </button>
+  );
+}
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

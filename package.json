@@ -1,0 +1,27 @@
+{
+  "name": "gotchi-battle-monsters",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tamagotchi con mascotas gotchi y, más adelante, combates asíncronos entre jugadores.",
+  "scripts": {
+    "sprites:sheet": "node scripts/render-sheet.mjs out/sheet.png 4",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "icons": "node scripts/make-icons.mjs",
+    "typecheck": "tsc --noEmit",
+    "items:sheet": "node scripts/render-items.mjs out/items.png 6"
+  },
+  "dependencies": {
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}
