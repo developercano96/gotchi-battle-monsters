@@ -221,18 +221,17 @@ export function canPlay(p: Pet): string | null {
   return null;
 }
 
-/** Se aplica al terminar el minijuego (aciertos de 0 a 5). */
-export function finishPlay(p: Pet, wins: number, toy: ToyItem): ActionResult {
-  const happy = wins >= 3;
+/** Jugar con un juguete: sube el ánimo y gasta energía. */
+export function finishPlay(p: Pet, toy: ToyItem): ActionResult {
   return {
     pet: {
       ...p,
-      happiness: clamp(p.happiness + (happy ? 30 : 12) + toy.happiness),
+      happiness: clamp(p.happiness + 30 + toy.happiness),
       energy: clamp(p.energy - 12 - toy.energy),
       hunger: clamp(p.hunger - 6),
       weight: Math.max(1, p.weight - 1),
     },
-    msg: happy ? `¡Ha ganado con ${toy.name} y está feliz!` : `Ha jugado un rato con ${toy.name}.`,
+    msg: `¡Ha jugado con ${toy.name} y está feliz!`,
     ok: true,
   };
 }

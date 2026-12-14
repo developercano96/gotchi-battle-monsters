@@ -23,14 +23,13 @@ import {
   type ActionResult,
   type Pet,
 } from '@/game/engine';
-import { FOODS, TOYS, toyById, type FoodItem, type ToyItem } from '@/game/items';
+import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
 import { clearPet, loadPet, savePet } from '@/game/storage';
 import { Sprite } from './Sprite';
 import { Stage } from './Stage';
 import { ItemIcon } from './ItemIcon';
-import { MiniGame } from './MiniGame';
 
-type Modal = null | 'status' | 'food' | 'toys' | 'play' | 'debug';
+type Modal = null | 'status' | 'food' | 'toys' | 'debug';
 const SPEEDS = [1, 60, 600, 3600];
 const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
@@ -40,7 +39,6 @@ export function GotchiGame() {
   const [modal, setModal] = useState<Modal>(null);
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const [anim, setAnim] = useState<StageAction | null>(null);
-  const [toyId, setToyId] = useState('ball');
   // Sustituir al Gotchi actual pierde la partida: siempre se confirma.
   const [pending, setPending] = useState<null | 'random' | number>(null);
 
@@ -156,8 +154,9 @@ export function GotchiGame() {
       play('refuse');
       return;
     }
-    setToyId(toy.id);
-    setModal('play');
+    setModal(null);
+    run((p) => finishPlay(p, toy));
+    play('play', { itemId: toy.id });
   };
 
   const openToys = () => {
@@ -313,19 +312,6 @@ export function GotchiGame() {
             ))}
           </div>
         </Sheet>
-      )}
-
-      {modal === 'play' && (
-        <MiniGame
-          speciesId={pet.speciesId}
-          onCancel={() => setModal(null)}
-          onFinish={(wins) => {
-            const toy = toyById(toyId);
-            setModal(null);
-            run((p) => finishPlay(p, wins, toy));
-            play('play', { itemId: toy.id });
-          }}
-        />
       )}
 
       {modal === 'status' && (

@@ -18,7 +18,7 @@ npm run typecheck
 - Next.js (App Router) + TypeScript, sin librerías de UI. Estado guardado en `localStorage`.
 - PWA: `manifest`, iconos (`npm run icons`) y service worker (solo en producción).
 - Al abrir por primera vez nace un Gotchi **aleatorio** de los 30.
-- Acciones: Comer (elige entre 9 comidas y golosinas), Jugar (elige juguete + minijuego), Limpiar, Luz (dormir/despertar), Medicina, Regañar, Estado y Tienda (aún solo un aviso).
+- Acciones: Comer (elige entre 9 comidas y golosinas), Jugar (elige juguete: sube el ánimo y gasta energía), Limpiar, Luz (dormir/despertar), Medicina, Regañar, Estado y Tienda (aún solo un aviso).
 - Mecánicas: hambre, ánimo, energía, higiene, salud, cacas, enfermedad, peso, llamadas de atención, travesuras y disciplina, errores de cuidado, etapas (Cría/Joven/Adulto) y muerte.
 - El tiempo sigue pasando con la app cerrada (tope de 12 h al volver).
 - ⚙️ **Opciones de prueba**: acelerar el tiempo (×60, ×600, ×3600), forzar situaciones y elegir Gotchi.
@@ -36,7 +36,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 ## Estructura
 - `src/game/engine.ts`: lógica pura del Tamagotchi (sin React), fácil de probar.
 - `src/game/storage.ts`: guardado local.
-- `src/components/`: `GotchiGame` (pantalla), `Stage` (canvas animado), `MiniGame`, `Sprite`, `ItemIcon`.
+- `src/components/`: `GotchiGame` (pantalla), `Stage` (canvas animado), `Sprite`, `ItemIcon`.
 - `src/sprites/`: arte pixel dibujado **con código** (`engine.js` = motor, `creatures.js` = los 30 Gotchi, 10 tipos; `items.js` = objetos y efectos; `animator.ts` = animación).
 - `scripts/`: `render-sheet.mjs` (hoja PNG de los Gotchi, `npm run sprites:sheet`), `render-items.mjs` y `make-icons.mjs`.
 
