@@ -1,4 +1,5 @@
 import type { Pet } from './engine';
+import { BASIC_TOY, newWallet, type Wallet } from './wallet';
 
 const KEY = 'gotchi:v1';
 
@@ -21,6 +22,29 @@ export function loadPet(): Saved | null {
 export function savePet(pet: Pet) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ pet, savedAt: Date.now() } satisfies Saved));
+  } catch {
+    // almacenamiento lleno o bloqueado: seguimos sin guardar
+  }
+}
+
+const WALLET_KEY = 'gotchi:wallet:v1';
+
+export function loadWallet(): Wallet {
+  try {
+    const raw = localStorage.getItem(WALLET_KEY);
+    const w = raw ? (JSON.parse(raw) as Wallet) : null;
+    if (w?.v === 1 && Array.isArray(w.toys) && Number.isFinite(w.coins)) {
+      return w.toys.includes(BASIC_TOY) ? w : { ...w, toys: [BASIC_TOY, ...w.toys] };
+    }
+  } catch {
+    // guardado ilegible: se empieza con una cartera nueva
+  }
+  return newWallet();
+}
+
+export function saveWallet(wallet: Wallet) {
+  try {
+    localStorage.setItem(WALLET_KEY, JSON.stringify(wallet));
   } catch {
     // almacenamiento lleno o bloqueado: seguimos sin guardar
   }

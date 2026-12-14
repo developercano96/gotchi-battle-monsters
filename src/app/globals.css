@@ -491,3 +491,53 @@ button:focus-visible {
   color: var(--muted);
   text-align: center;
 }
+.price {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffd166;
+}
+.item.short {
+  opacity: 0.55;
+}
+.item.owned {
+  opacity: 0.7;
+}
+.item.owned .price {
+  color: #8ee4a8;
+}
+.item:disabled {
+  cursor: default;
+}
+
+/* Moneda dibujada con CSS (el emoji 🪙 no existe en muchos dispositivos) */
+.coin {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+  background: radial-gradient(circle at 35% 30%, #fff2a8 0 18%, #ffd166 19% 60%, #e0a526 61%);
+  border: 2px solid #8a5a00;
+  box-sizing: border-box;
+}
+
+/* Monedas */
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.coins {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--panel);
+  font-weight: 800;
+  font-size: 1rem;
+  color: #ffd166;
+}
+.wallet-line {
+  margin: 0 0 8px;
+  font-weight: 800;
+  color: #ffd166;
+}

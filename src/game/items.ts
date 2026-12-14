@@ -1,11 +1,12 @@
-// Reglas de los objetos (qué hacen y cuánto valdrán en la futura tienda).
+// Reglas de los objetos (qué hacen y cuánto cuestan). La comida se paga cada vez que se ofrece;
+// los juguetes se compran una vez en la tienda (ver wallet.ts). Lo básico es gratis.
 // El arte pixel de cada uno vive en src/sprites/items.js, con el mismo `id`.
 
 export interface FoodItem {
   id: string;
   name: string;
   kind: 'meal' | 'snack';
-  price: number; // monedas del juego (la tienda llegará más adelante)
+  price: number; // monedas por cada vez que se ofrece (0 = gratis)
   hunger: number;
   happiness: number;
   weight: number;
@@ -14,6 +15,7 @@ export interface FoodItem {
 export interface ToyItem {
   id: string;
   name: string;
+  /** Monedas para comprarlo en la tienda (una sola vez; 0 = ya lo tienes de inicio). */
   price: number;
   /** Alegría extra al jugar con él. */
   happiness: number;
@@ -22,7 +24,8 @@ export interface ToyItem {
 }
 
 export const FOODS: FoodItem[] = [
-  { id: 'apple', name: 'Manzana', kind: 'meal', price: 5, hunger: 20, happiness: 2, weight: 0 },
+  // La manzana es la comida básica y es gratis; el resto se paga al ofrecerla (más cara = mejores stats).
+  { id: 'apple', name: 'Manzana', kind: 'meal', price: 0, hunger: 20, happiness: 2, weight: 0 },
   { id: 'onigiri', name: 'Onigiri', kind: 'meal', price: 8, hunger: 30, happiness: 3, weight: 1 },
   { id: 'fish', name: 'Pescado', kind: 'meal', price: 12, hunger: 35, happiness: 5, weight: 1 },
   { id: 'pizza', name: 'Pizza', kind: 'meal', price: 14, hunger: 40, happiness: 8, weight: 2 },
