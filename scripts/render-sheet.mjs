@@ -22,7 +22,7 @@ for (let i = 0; i < W * H; i++) rgb.set(BG, i * 3);
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 CREATURES.forEach((cr, idx) => {
-  const { pixels } = drawCreature(cr.draw);
+  const { pixels } = drawCreature(cr);
   const ox = (idx % cols) * cell + pad;
   const oy = Math.floor(idx / cols) * cell + pad;
   for (let y = 0; y < SIZE; y++) {

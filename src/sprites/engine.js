@@ -103,9 +103,12 @@ function inside(pts, x, y) {
   return c;
 }
 
-/** Ejecuta la función de dibujo de una criatura y devuelve el lienzo ya con contorno. */
-export function drawCreature(draw) {
+/**
+ * Pinta una criatura del catálogo y devuelve el lienzo. El contorno automático solo se añade si
+ * la criatura no trae el suyo (`outline: false` = el sprite ya lleva el contorno dibujado).
+ */
+export function drawCreature(creature) {
   const c = createCanvas();
-  draw(c);
-  return c.finish();
+  creature.draw(c);
+  return creature.outline === false ? c : c.finish();
 }

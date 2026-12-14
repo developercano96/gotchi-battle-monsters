@@ -12,7 +12,7 @@ export function Sprite({ speciesId, className }: { speciesId: number; className?
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    const { pixels } = drawCreature(speciesOf(speciesId).draw);
+    const { pixels } = drawCreature(speciesOf(speciesId));
     ctx.clearRect(0, 0, SIZE, SIZE);
     pixels.forEach((color: string | null, i: number) => {
       if (!color) return;

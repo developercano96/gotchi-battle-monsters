@@ -80,7 +80,7 @@ const spriteCache = new Map<number, PackedSprite>();
 function spriteOf(id: number): PackedSprite {
   const hit = spriteCache.get(id);
   if (hit) return hit;
-  const { pixels } = drawCreature(speciesOf(id).draw) as { pixels: (string | null)[] };
+  const { pixels } = drawCreature(speciesOf(id)) as { pixels: (string | null)[] };
   const packed = packArt({ w: SIZE, h: SIZE, pixels });
   let top = SIZE, bottom = 0, minX = SIZE, maxX = 0;
   for (let y = 0; y < SIZE; y++) {

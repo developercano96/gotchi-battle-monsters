@@ -7,7 +7,7 @@ import { encodePng } from './png.mjs';
 const BG = [20, 18, 43]; // #14122b
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mascot = CREATURES.find((c) => c.name === 'Solario') ?? CREATURES[0];
-const { pixels } = drawCreature(mascot.draw);
+const { pixels } = drawCreature(mascot);
 
 /** `fill` = fracción del lado que ocupa el sprite (el maskable necesita margen de seguridad). */
 function icon(size, fill) {
