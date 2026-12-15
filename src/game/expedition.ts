@@ -139,7 +139,7 @@ const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, r
 export const TYPE_MODS: Record<string, TypeMods> = {
   fuego: {
     ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
-    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que avanza hacia el enemigo más cercano y quema con el tiempo' },
+    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que avanza en línea recta hacia el enemigo más cercano al lanzarla y quema con el tiempo' },
   },
   agua: {
     ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorro de agua que atraviesa enemigos', pierce: 1, hp: 1.1, shot: 'jet', shotSpeed: 250,
@@ -225,6 +225,8 @@ export interface Zone {
   tick: number; // cuenta atrás hasta el siguiente golpe
   seed: number; // para dibujar las grietas siempre igual
   kind: 'quake' | 'fire';
+  dx?: number; // dirección fija de avance (solo fuego), decidida al lanzarla
+  dy?: number;
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -610,7 +612,16 @@ function firePulse(run: Run, id: SpecialId) {
   switch (id) {
     case 'nova':
       // Deja un charco de llamas en el suelo que quema con el tiempo (sin daño instantáneo)
-      run.zones.push({ x: run.x, y: run.y, r: FIRE_R, t: 0, life: FIRE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000), kind: 'fire' });
+      // La dirección se decide ahora, hacia el enemigo más cercano, y ya no cambia aunque ese enemigo muera
+      const near = enemiesIn(run, 9999).sort((a, b) => dist(a.x, a.y, run.x, run.y) - dist(b.x, b.y, run.x, run.y))[0];
+      let fdx = 0;
+      let fdy = 0;
+      if (near) {
+        const d = dist(near.x, near.y, run.x, run.y) || 1;
+        fdx = (near.x - run.x) / d;
+        fdy = (near.y - run.y) / d;
+      }
+      run.zones.push({ x: run.x, y: run.y, r: FIRE_R, t: 0, life: FIRE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000), kind: 'fire', dx: fdx, dy: fdy });
       ring(run, FIRE_R, m.color, 0.5);
       break;
     case 'vines':
@@ -660,20 +671,10 @@ function zoneStep(run: Run, dt: number) {
   for (const z of run.zones) {
     z.t += dt;
     z.tick -= dt;
-    if (z.kind === 'fire') {
-      // Se desplaza lentamente hacia el enemigo que en ese momento esté más cerca de la zona
-      let best: Run['enemies'][number] | null = null;
-      let bd = Infinity;
-      for (const e of run.enemies) {
-        if (e.hp <= 0) continue;
-        const d = dist(e.x, e.y, z.x, z.y);
-        if (d < bd) { bd = d; best = e; }
-      }
-      if (best && bd > 4) {
-        const s = Math.min(FIRE_SPEED * dt, bd);
-        z.x += ((best.x - z.x) / bd) * s;
-        z.y += ((best.y - z.y) / bd) * s;
-      }
+    if (z.kind === 'fire' && z.dx !== undefined && z.dy !== undefined) {
+      // Avanza en línea recta, siempre en la dirección fijada al lanzarla
+      z.x += z.dx * FIRE_SPEED * dt;
+      z.y += z.dy * FIRE_SPEED * dt;
     }
     if (z.tick > 0) continue;
     const fire = z.kind === 'fire';
