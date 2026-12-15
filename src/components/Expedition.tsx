@@ -7,6 +7,8 @@ import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
 import { drawBeam, drawShot } from '@/game/shotArt';
+import { shadeSprite } from '@/game/spriteShade';
+import { diamond, drawBolt, drawDrain, drawDrainLink, drawEmbers, drawQuakeExtras, drawRadiance, drawShell, drawTorrent, drawWhirl, glow } from '@/game/specialArt';
 import {
   initAudio,
   isMuted,
@@ -139,6 +141,12 @@ const artImg = (id: string): Img => {
   return makeImg(a.w, a.h, a.pixels);
 };
 
+/** Enemigo con volumen (luz y sombra) en lugar del color plano del sprite. */
+const enemyArt = (id: string): Img => {
+  const a = getArt(id) as { w: number; h: number; pixels: Px };
+  return makeImg(a.w, a.h, shadeSprite(a.w, a.h, a.pixels));
+};
+
 // Suelo de hierba: baldosas de 16x16 con detalles repartidos por una función hash (mapa infinito).
 const GRASS = ['#6dbb5c', '#68b458', '#72c161'];
 function makeTiles(): HTMLCanvasElement[] {
@@ -240,8 +248,8 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
     const t = trim(SIZE, SIZE, raw.pixels);
     const half = halve(t.w, t.h, t.pixels);
     const player = makeImg(half.w, half.h, half.pixels);
-    const bossImgs = [artImg('boss1'), artImg('boss2'), artImg('boss3')];
-    const enemyImg: Record<EnemyKind, Img> = { slime: artImg('slime'), bat: artImg('bat'), brute: artImg('brute'), boss: bossImgs[0] };
+    const bossImgs = [enemyArt('boss1'), enemyArt('boss2'), enemyArt('boss3')];
+    const enemyImg: Record<EnemyKind, Img> = { slime: enemyArt('slime'), bat: enemyArt('bat'), brute: enemyArt('brute'), boss: bossImgs[0] };
     const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet'), energy: artImg('energy'), power: artImg('power') };
     const HALO: Partial<Record<string, string>> = { heart: '#ff6b7d', energy: '#4aa8ff', power: '#ff8a2a' };
     const tiles = makeTiles();
@@ -437,8 +445,20 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
             if (boss === 1 && e.ai === 'leap') lift += Math.sin((1 - e.aiT / e.aiMax) * Math.PI) * 24;
             if (e.kind === 'bat' && e.ai === 'dash') lift = 3;
             const r = ENEMIES[e.kind].radius;
-            shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8);
-            ctx.drawImage(e.flash > 0 ? im.flash : im.c, sx(e.x - w / 2) + shake, sy(e.y + r * 0.6 - h - lift), w, h);
+            // Los voladores proyectan una sombra más pequeña; los jefes tienen un aura del color de su ataque.
+            shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8 * (1 - Math.min(1, lift / 14) * 0.3));
+            if (boss) glow(ctx, sx(e.x), sy(e.y + r * 0.6 - h * 0.5 - lift), w * 0.75, ['#ff5a5a', '#b06af0', '#ff8a2a'][boss - 1], 0.2 + Math.sin(run.t * 4 + boss) * 0.06);
+            // Cuerpo vivo: el slime se ensancha al aplastarse, las alas baten, el bruto y el golem se balancean al andar.
+            const ww = e.kind === 'bat' || boss === 2 ? w * (1 + wob * 0.13) : e.kind === 'slime' || (boss === 1 && e.ai === 'chase') ? w * (1 - wob * 0.05) : w;
+            const lean = e.kind === 'brute' || boss === 3 ? Math.sin(run.t * 5 + e.id) * 0.05 : 0;
+            const body = e.flash > 0 ? im.flash : im.c;
+            if (lean) {
+              ctx.save();
+              ctx.translate(sx(e.x) + shake, sy(e.y + r * 0.6 - lift));
+              ctx.rotate(lean);
+              ctx.drawImage(body, -ww / 2, -h, ww, h);
+              ctx.restore();
+            } else ctx.drawImage(body, sx(e.x - ww / 2) + shake, sy(e.y + r * 0.6 - h - lift), ww, h);
             if (e.kind === 'boss') {
               const bw = 40;
               ctx.fillStyle = '#1b1b2f';
@@ -510,23 +530,11 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           ctx.fill();
           ctx.globalAlpha = 1;
           circle(sx(f.x), sy(f.y), r, f.color, 1 - k * 0.7, 2);
+          circle(sx(f.x), sy(f.y), r * 0.82, '#ffffff', 0.7 * (1 - k), 1); // segundo aro interior, blanco
         } else if (f.kind === 'beam' && f.x2 !== undefined && f.y2 !== undefined) {
           drawBeam(ctx, sx(f.x), sy(f.y), sx(f.x2), sy(f.y2), run.t, f.x2, k);
         } else {
-          // Rayo en zigzag desde arriba
-          const bx = sx(f.x);
-          const by = sy(f.y);
-          ctx.globalAlpha = 1 - k;
-          let px = bx + 8;
-          for (let yy = by - 90; yy < by; yy += 6) {
-            const nx = yy + 6 >= by ? bx : bx + (Math.round(Math.sin(yy * 0.9 + f.x) * 7));
-            ctx.fillStyle = f.color;
-            ctx.fillRect(Math.min(px, nx) - 1, yy, Math.abs(nx - px) + 3, 6);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(Math.min(px, nx), yy, Math.abs(nx - px) + 1, 6);
-            px = nx;
-          }
-          ctx.globalAlpha = 1;
+          drawBolt(ctx, sx(f.x), sy(f.y), k, f.x + f.y, f.color);
         }
       }
       for (const z of run.zones) {
@@ -558,6 +566,8 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
             ctx.fillRect(fx, fy - h * 0.35, 1, h * 0.35);
           }
           ctx.globalAlpha = 1;
+          glow(ctx, zx, zy - 4, z.r * 0.55, '#ff8a2a', 0.22 * fade);
+          drawEmbers(ctx, zx, zy, z.r, z.t, z.seed, fade);
           continue;
         }
         // Terremoto: círculo de tierra que tiembla (el suelo vibra, salen grietas y polvo)
@@ -592,6 +602,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           const up = Math.abs(Math.sin(z.t * 9 + i)) * 7;
           ctx.fillRect(Math.round(zx + Math.cos(a) * rr), Math.round(zy + Math.sin(a) * rr - up), 2, 2);
         }
+        drawQuakeExtras(ctx, zx + jx, zy + jy, z.r, k, z.t, z.seed);
       }
       for (const g of run.gusts) {
         // Ventisca: cuña de hielo que se ensancha hacia el frente, con copos y un borde brillante
@@ -617,6 +628,12 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           const lat = (u * 2 - 1) * GUST_HALF_W * (1 - 0.65 * (bk / back));
           const s = i % 3 === 0 ? 4 : 3;
           ctx.fillStyle = i % 2 ? '#ffffff' : '#bfeaff';
+          if (i % 4 === 0) {
+            // cristales de hielo: rombos que brillan al girar
+            diamond(ctx, Math.round(fx - g.dx * bk + qx * lat), Math.round(fy - g.dy * bk + qy * lat), 3 + (i % 8 === 0 ? 2 : 0), i % 8 === 0 ? '#ffffff' : '#bfeaff', 0.95 - k * 0.5);
+            ctx.globalAlpha = 1 - k * 0.5;
+            continue;
+          }
           ctx.fillRect(Math.round(fx - g.dx * bk + qx * lat - s / 2), Math.round(fy - g.dy * bk + qy * lat - s / 2), s, s);
         }
         for (let s = -GUST_HALF_W; s <= GUST_HALF_W; s += 4) {
@@ -645,58 +662,17 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
       }
       if (run.channel) {
         const id = run.mods.special.id;
-        const flick = Math.floor(run.t * 30) % 2;
-        if (id === 'torrent') {
-          const ox = pcx + run.aim.x * 6;
-          const oy = pcy - 4 + run.aim.y * 6;
-          for (let d = 0; d < TORRENT_LEN; d += 3) {
-            const w = 2 + ((d + flick * 3) % 6 === 0 ? 1 : 0);
-            ctx.fillStyle = d % 6 === 0 ? '#ffffff' : col;
-            ctx.fillRect(Math.round(ox + run.aim.x * d - w / 2), Math.round(oy + run.aim.y * d - w / 2), w, w);
-          }
-        } else if (id === 'whirl') {
-          for (let i = 0; i < 10; i++) {
-            const a = run.t * 9 + (i / 10) * Math.PI * 2;
-            const rr = WHIRL_R * (0.55 + 0.45 * ((i % 3) / 2));
-            ctx.fillStyle = i % 2 ? '#ffffff' : col;
-            ctx.fillRect(Math.round(pcx + Math.cos(a) * rr), Math.round(pcy - 2 + Math.sin(a) * rr * 0.8), 3, 2);
-          }
-          circle(pcx, pcy - 2, WHIRL_R, col, 0.35);
-        } else if (id === 'drain') {
-          const pulse = DRAIN_R * (0.94 + Math.sin(run.t * 10) * 0.04);
-          circle(pcx, pcy - 2, pulse, col, 0.75, 2);
+        if (id === 'torrent') drawTorrent(ctx, pcx + run.aim.x * 6, pcy - 4 + run.aim.y * 6, run.aim.x, run.aim.y, TORRENT_LEN, run.t, col);
+        else if (id === 'whirl') drawWhirl(ctx, pcx, pcy - 2, WHIRL_R, run.t, col);
+        else if (id === 'drain') {
+          drawDrain(ctx, pcx, pcy - 2, DRAIN_R, run.t, col);
+          let n = 0;
           for (const e of run.enemies) {
             if (Math.hypot(e.x - run.x, e.y - run.y) > DRAIN_R + 10) continue;
-            for (let i = 1; i < 6; i++) {
-              const k = (i / 6 + run.t * 2) % 1; // puntos que viajan del enemigo hacia el Gotchi
-              ctx.fillStyle = k > 0.5 ? '#ffffff' : col;
-              ctx.fillRect(Math.round(sx(e.x) + (pcx - sx(e.x)) * k), Math.round(sy(e.y) + (pcy - sy(e.y)) * k), 2, 2);
-            }
+            drawDrainLink(ctx, sx(e.x), sy(e.y), pcx, pcy - 2, run.t, col, e.id + n++);
           }
-        } else if (id === 'radiance') {
-          // Halo de luz: el radio de daño es fijo; el brillo y los rayos crecen con el tiempo pulsado (= más daño)
-          const ramp = Math.min(1, run.chT / RADIANCE_RAMP);
-          const cy = pcy - 2;
-          ctx.globalAlpha = 0.1 + 0.2 * ramp;
-          ctx.fillStyle = '#fff2a8';
-          ctx.beginPath();
-          ctx.arc(pcx, cy, RADIANCE_R, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          circle(pcx, cy, RADIANCE_R * (0.97 + Math.sin(run.t * 9) * 0.02), '#fff2a8', 0.6 + 0.4 * ramp, ramp > 0.5 ? 2 : 1);
-          const rays = 8 + Math.round(ramp * 8);
-          for (let i = 0; i < rays; i++) {
-            const a = run.t * 1.6 + (i / rays) * Math.PI * 2;
-            const len = RADIANCE_R * (0.55 + 0.4 * ((i * 7) % 5) / 4);
-            for (let d = 12; d < len; d += 5) {
-              ctx.fillStyle = d % 10 === 2 ? '#ffffff' : '#ffe27a';
-              ctx.fillRect(Math.round(pcx + Math.cos(a) * d), Math.round(cy + Math.sin(a) * d), 2, 2);
-            }
-          }
-        } else if (id === 'shell') {
-          circle(pcx, pcy - 2, 15 + flick, '#ffffff', 0.9, 2);
-          circle(pcx, pcy - 2, 13 + flick, col, 0.8, 1);
-        }
+        } else if (id === 'radiance') drawRadiance(ctx, pcx, pcy - 2, RADIANCE_R, Math.min(1, run.chT / RADIANCE_RAMP), run.t);
+        else if (id === 'shell') drawShell(ctx, pcx, pcy - 2, run.t, col);
       }
     };
 

@@ -117,3 +117,7 @@ Sale como una llama (cabeza redonda, tres capas de color, cola que ondula y chis
 ## Ataques básicos por tipo
 
 Cada tipo tiene su propio disparo (código en `src/game/shotArt.ts`): fuego llama, agua chorro, planta hoja cortante, tierra piedra gris que rueda hacia delante, aire ráfaga, rayo (no es un proyectil: un haz que va del Gotchi al objetivo y golpea al instante, doble), hielo carámbano, sombra orbe, luz destello de seis puntas y metal tornillo. Todos flotan sobre su sombra en el suelo. La página `/muestras/ataques-basicos.html` los enseña animados y ampliados (usa el mismo código que el juego).
+
+### Enemigos y especiales (aspecto)
+
+Los enemigos se dibujan con luz y sombra (`src/game/spriteShade.ts`) y se animan (slime que se aplasta, alas que baten, bruto y golem que se balancean, aura de color en los jefes). Los especiales tienen su arte en `src/game/specialArt.ts`. Muestras: `/muestras/especiales.html`.
