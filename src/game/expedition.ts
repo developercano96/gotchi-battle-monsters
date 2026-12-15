@@ -30,6 +30,8 @@ export const WAVES: WaveDef[] = [
   { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.3, bossHp: 800, maxEnemies: 52 },
 ];
 export const TOTAL_WAVES = WAVES.length;
+/** Un jefe distinto por oleada (el sprite se elige con `Enemy.variant`). */
+export const BOSS_NAMES = ['Rey Slime', 'Conde Vampiro', 'Golem de Obsidiana'];
 const WAVE_BREAK = 3.5; // pausa entre oleadas
 const ITEM_EVERY = 7; // cada cuántos segundos aparece un objeto de ayuda en el mapa
 const POWER_STEP = 0.12; // +12 % de daño por cada objeto de poder
@@ -146,6 +148,7 @@ export interface Enemy {
   slowT: number;
   freeze: number; // congelado o aturdido: no se mueve ni ataca
   flash: number;
+  variant: number; // jefes: 1..3 según la oleada (0 en el resto)
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -282,6 +285,7 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     slowT: 0,
     freeze: 0,
     flash: 0,
+    variant: kind === 'boss' ? Math.min(run.wave, TOTAL_WAVES) : 0,
   });
 }
 

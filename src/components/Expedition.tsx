@@ -15,6 +15,7 @@ import {
   HOLD_MIN,
   modsOf,
   PLAYER_R,
+  BOSS_NAMES,
   rewardOf,
   stepRun,
   TORRENT_LEN,
@@ -195,13 +196,21 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     const ctx = canvas.getContext('2d')!;
     const run = createRun(species.type);
     runRef.current = run;
+    // Atajo de pruebas: ?oleada=2 empieza directamente con el jefe de esa oleada.
+    const jump = Number(new URLSearchParams(window.location.search).get('oleada'));
+    if (jump >= 1 && jump <= TOTAL_WAVES) {
+      run.wave = jump;
+      run.spawned = WAVES[jump - 1].quota;
+      run.breakT = 0;
+    }
 
     // Imágenes
     const raw = drawCreature(speciesOf(speciesId)) as { pixels: Px };
     const t = trim(SIZE, SIZE, raw.pixels);
     const half = halve(t.w, t.h, t.pixels);
     const player = makeImg(half.w, half.h, half.pixels);
-    const enemyImg: Record<EnemyKind, Img> = { slime: artImg('slime'), bat: artImg('bat'), brute: artImg('brute'), boss: artImg('boss') };
+    const bossImgs = [artImg('boss1'), artImg('boss2'), artImg('boss3')];
+    const enemyImg: Record<EnemyKind, Img> = { slime: artImg('slime'), bat: artImg('bat'), brute: artImg('brute'), boss: bossImgs[0] };
     const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet'), energy: artImg('energy'), power: artImg('power') };
     const HALO: Partial<Record<string, string>> = { heart: '#ff6b7d', energy: '#4aa8ff', power: '#ff8a2a' };
     const tiles = makeTiles();
@@ -348,13 +357,15 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         drawables.push({
           y: e.y,
           draw: () => {
-            const im = enemyImg[e.kind];
+            const boss = e.kind === 'boss' ? e.variant : 0;
+            const im = boss ? bossImgs[boss - 1] : enemyImg[e.kind];
             const k = ENEMY_SCALE[e.kind];
             const w = im.w * k;
             let h = im.h * k;
-            const wob = Math.sin(run.t * (e.kind === 'bat' ? 14 : 7) + e.id);
-            const lift = e.kind === 'bat' ? 6 + wob * 3 : 0;
-            if (e.kind === 'slime') h = Math.round(h * (1 + wob * 0.07));
+            const wob = Math.sin(run.t * (e.kind === 'bat' || boss === 2 ? 14 : 7) + e.id);
+            // Murciélagos y el Conde Vampiro vuelan; el Rey Slime se aplasta al botar; el Golem pisa fuerte.
+            const lift = e.kind === 'bat' ? 6 + wob * 3 : boss === 2 ? 8 + wob * 3 : boss === 3 ? Math.abs(wob) * 1.5 : 0;
+            if (e.kind === 'slime' || boss === 1) h = Math.round(h * (1 + wob * 0.07));
             const r = ENEMIES[e.kind].radius;
             shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8);
             ctx.drawImage(e.flash > 0 ? im.flash : im.c, sx(e.x - w / 2), sy(e.y + r * 0.6 - h - lift), w, h);
@@ -503,7 +514,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       }
       const wv = Math.min(run.wave, TOTAL_WAVES);
       const label = run.bossOut
-        ? `Oleada ${wv}/${TOTAL_WAVES} · ¡JEFE!`
+        ? `Oleada ${wv}/${TOTAL_WAVES} · ${BOSS_NAMES[wv - 1]}`
         : run.breakT > 0 && run.t > 3
           ? `Oleada ${wv}/${TOTAL_WAVES} · ¡Prepárate!`
           : `Oleada ${wv}/${TOTAL_WAVES} · ${WAVES[wv - 1].quota - run.spawned + run.enemies.filter((e) => e.kind !== 'boss').length} quedan`;
@@ -540,7 +551,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
           }
           if (run.bossOut && shownBoss !== run.wave) {
             shownBoss = run.wave;
-            banner(`¡Jefe de la oleada ${run.wave}!`);
+            banner(`¡Jefe de la oleada ${run.wave}: ${BOSS_NAMES[run.wave - 1]}!`);
           }
         }
       }

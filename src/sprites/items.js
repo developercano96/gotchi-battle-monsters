@@ -123,6 +123,9 @@ const SHAPES = {
   pill: [24, pill], poop: [14, poop],
 };
 
+/** Refleja filas dibujadas solo con la mitad izquierda (la última columna es la central). */
+const sym = (/** @type {string[]} */ half) => half.map((r) => r + [...r].slice(0, -1).reverse().join(''));
+
 // ───────────── EFECTOS (mapas de bits) ─────────────
 const BITMAPS = {
   heart: { rows: ['.##.##.', '#o#####', '#######', '.#####.', '..###..', '...#...'], pal: { '#': '#e8334a', o: '#ff9aa8' } },
@@ -149,9 +152,46 @@ const BITMAPS = {
     rows: ['...########...', '..##llll####..', '.############.', '.##yy####yy##.', '.############.', '##############', '##d########d##', '##############', '.############.', '.####....####.', '.####....####.', '.dddd....dddd.'],
     pal: { '#': '#8e8ea0', d: '#5a5a6c', l: '#bcbccd', y: '#ffd23f' },
   },
-  boss: {
+  // Jefes (uno por oleada). Las filas se escriben solo con la mitad izquierda + columna central: `sym` las refleja.
+  // Oleada 1: Rey Slime
+  boss1: {
     rows: ['..y..yy..y..', '..yyyyyyyy..', '....dddd....', '..dd####dd..', '.d########d.', '.#wk####wk#.', '.#wk####wk#.', '############', '############', '.dddddddddd.'],
     pal: { '#': '#e04a4a', d: '#8f2a2a', w: '#ffffff', k: '#1b1b2f', y: '#ffd23f' },
+  },
+  // Oleada 2: Conde Vampiro (murciélago gigante)
+  boss2: {
+    rows: sym([
+      '.......#..',
+      '......###.',
+      'p....#####',
+      'pp...##r##',
+      'ppp..#####',
+      'pdpp.##w##',
+      'pdppp#####',
+      '.pdppd####',
+      '..pp.dd###',
+      '...p..dd##',
+      '......d.d.',
+    ]),
+    pal: { '#': '#7a3fc0', d: '#3d1f66', p: '#a06af0', r: '#ff4a4a', w: '#ffffff' },
+  },
+  // Oleada 3: Golem de Obsidiana
+  boss3: {
+    rows: sym([
+      '.#......#.',
+      '.##....##.',
+      '..########',
+      '..#ll#####',
+      '..#oo#oo##',
+      '..########',
+      '.dd##yy###',
+      'ddd#######',
+      'dd##l#####',
+      '.d########',
+      '..###..###',
+      '..ddd..ddd',
+    ]),
+    pal: { '#': '#4a4a62', d: '#2a2a3c', l: '#7a7a96', o: '#ff6a1a', y: '#ffd23f' },
   },
   coin: {
     rows: ['..###..', '.#yly#.', '#ylyyy#', '#yyyyy#', '#yyyyy#', '.#yyy#.', '..###..'],

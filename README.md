@@ -40,6 +40,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 ## Expedición (minijuego)
 - Arena 2D infinita vista desde arriba. Joystick flotante con el pulgar en la mitad izquierda (en escritorio, WASD o flechas). El Gotchi ataca solo al enemigo más cercano.
 - **Sin tiempo límite: 3 oleadas con su jefe** (`WAVES` en `src/game/expedition.ts`: 45, 70 y 100 monstruos, cada vez más vida, daño y ritmo de aparición). Al caer el jefe empieza la siguiente; al caer el tercero se gana (unos 4-5 min).
+- **Un jefe distinto por oleada** (`BOSS_NAMES`, sprites `boss1..3` en `items.js`): Rey Slime (aplasta al botar), Conde Vampiro (vuela) y Golem de Obsidiana (el más grande). Para verlos sin jugar: abrir la app con `?oleada=2` o `?oleada=3` y lanzar la expedición (salta directo al jefe).
 - Los enemigos (slime, murciélago, bruto, jefe) sueltan monedas, rupias, corazones, energía e imanes.
 - **Objetos de ayuda que aparecen solos por el mapa** (con halo): ❤ vida (+30 %), ⚡ energía (+50) y ⬆ poder (+12 % de daño acumulable, hasta 8). Los jefes sueltan los tres.
 - Cuesta 20 de energía al salir. Si superas las 3 oleadas te llevas todas las monedas (~100); si te derrotan o abandonas, la mitad.
