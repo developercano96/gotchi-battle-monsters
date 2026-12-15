@@ -71,6 +71,21 @@ export const VINE_TIME = 5;
 const VINE_SPIN = 5.5; // rad/s
 const VINE_HIT = 15; // daño por golpe (× multiplicador)
 const VINE_HIT_CD = 0.4; // cada enemigo puede recibir un golpe de rama cada tanto
+// Ventisca (hielo): ola ancha que avanza en línea recta, atraviesa a todos los enemigos y los congela.
+export const GUST_SPEED = 240;
+export const GUST_LIFE = 0.75; // ~180 px de recorrido
+export const GUST_HALF_W = 32; // mitad del ancho (la ola mide 64 px)
+export const GUST_DEPTH = 14; // mitad del grosor del frente
+export interface Gust {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  t: number;
+  life: number;
+  hit: number[];
+}
+
 /** Posición (relativa al Gotchi) del punto a distancia `s` del arranque de la rama `k`: se curva hacia atrás como un látigo. */
 export function vinePoint(t: number, k: number, s: number) {
   const a = t * VINE_SPIN + (k * Math.PI * 2) / VINE_COUNT - s * 0.006;
@@ -134,7 +149,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   hielo: {
     ...base, color: '#9adfff', role: 'Control', label: 'Carámbanos que ralentizan',  slow: 0.5,
-    special: { id: 'blizzard', name: 'Ventisca', icon: '❄️', mode: 'pulse', amount: 50, info: 'congela a los enemigos cercanos' },
+    special: { id: 'blizzard', name: 'Ventisca', icon: '❄️', mode: 'pulse', amount: 50, info: 'ola de hielo ancha que atraviesa y congela' },
   },
   sombra: {
     ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85,
@@ -236,6 +251,7 @@ export interface Run {
   itemCd: number;
   energy: number;
   vineT: number; // segundos que le quedan a las ramas de las zarzas
+  gusts: Gust[]; // olas de la ventisca en vuelo
   channel: boolean; // especial "mantenido" activo
   prevHeld: boolean;
   aim: { x: number; y: number }; // hacia dónde apunta el chorro
@@ -275,6 +291,7 @@ export function createRun(type: string): Run {
     itemCd: 4,
     energy: ENERGY_START,
     vineT: 0,
+    gusts: [],
     channel: false,
     prevHeld: false,
     aim: { x: 1, y: 0 },
@@ -585,13 +602,22 @@ function firePulse(run: Run, id: SpecialId) {
       ring(run, 20, m.color, 0.25);
       break;
     }
-    case 'blizzard':
-      for (const e of enemiesIn(run, 100)) {
-        hurtEnemy(e, S(15));
-        e.freeze = Math.max(e.freeze, freezeFor(e, 2.5));
+    case 'blizzard': {
+      // Sale hacia el enemigo más cercano (o hacia donde mira el Gotchi si no hay ninguno)
+      let best: Enemy | null = null;
+      let bd = 180;
+      for (const e of run.enemies) {
+        const d = dist(e.x, e.y, run.x, run.y);
+        if (e.hp > 0 && d < bd) {
+          bd = d;
+          best = e;
+        }
       }
-      ring(run, 100, m.color, 0.6);
+      const dir = best ? { x: (best.x - run.x) / (bd || 1), y: (best.y - run.y) / (bd || 1) } : { x: run.faceLeft ? -1 : 1, y: 0 };
+      run.gusts.push({ x: run.x, y: run.y - 2, dx: dir.x, dy: dir.y, t: 0, life: GUST_LIFE, hit: [] });
+      ring(run, 16, m.color, 0.3);
       break;
+    }
     case 'flash':
       for (const e of enemiesIn(run, 80)) hurtEnemy(e, S(40));
       for (const p of run.pickups) p.fly = true;
@@ -600,6 +626,30 @@ function firePulse(run: Run, id: SpecialId) {
     default:
       break;
   }
+}
+
+/** Ola de la ventisca: avanza, y cada enemigo que toca recibe daño y se congela (una sola vez); la atraviesa entera. */
+function gustStep(run: Run, dt: number) {
+  for (const g of run.gusts) {
+    g.t += dt;
+    g.x += g.dx * GUST_SPEED * dt;
+    g.y += g.dy * GUST_SPEED * dt;
+    for (const e of run.enemies) {
+      if (e.hp <= 0 || g.hit.includes(e.id)) continue;
+      const rx = e.x - g.x;
+      const ry = e.y - g.y;
+      const r = ENEMIES[e.kind].radius;
+      const along = rx * g.dx + ry * g.dy;
+      const across = Math.abs(rx * g.dy - ry * g.dx);
+      if (Math.abs(along) <= GUST_DEPTH + r && across <= GUST_HALF_W + r) {
+        g.hit.push(e.id);
+        hurtEnemy(e, 24 * damageMul(run));
+        e.freeze = Math.max(e.freeze, freezeFor(e, 2.5));
+        emit(run, 'hit');
+      }
+    }
+  }
+  run.gusts = run.gusts.filter((g) => g.t < g.life);
 }
 
 /** Ramas de las zarzas: golpean a los enemigos que tocan mientras giran. */
@@ -748,6 +798,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     }
   }
   vineStep(run, dt);
+  gustStep(run, dt);
   if (!run.channel) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
   for (const f of run.fx) f.t += dt;
   run.fx = run.fx.filter((f) => f.t < f.life);

@@ -31,6 +31,7 @@ import {
   PLAYER_R,
   BOSS_NAMES,
   AURA_R,
+  GUST_HALF_W,
   rewardOf,
   SLAM_R,
   STOMP_R,
@@ -528,6 +529,38 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
           }
           ctx.globalAlpha = 1;
         }
+      }
+      for (const g of run.gusts) {
+        // Ventisca: cuña de hielo que se ensancha hacia el frente, con copos y un borde brillante
+        const k = g.t / g.life;
+        const qx = -g.dy;
+        const qy = g.dx;
+        const fx = sx(g.x);
+        const fy = sy(g.y);
+        const back = 78;
+        ctx.globalAlpha = 0.45 * (1 - k * 0.6);
+        ctx.fillStyle = '#9adfff';
+        ctx.beginPath();
+        ctx.moveTo(fx + qx * GUST_HALF_W, fy + qy * GUST_HALF_W);
+        ctx.lineTo(fx - qx * GUST_HALF_W, fy - qy * GUST_HALF_W);
+        ctx.lineTo(fx - g.dx * back - qx * GUST_HALF_W * 0.3, fy - g.dy * back - qy * GUST_HALF_W * 0.3);
+        ctx.lineTo(fx - g.dx * back + qx * GUST_HALF_W * 0.3, fy - g.dy * back + qy * GUST_HALF_W * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1 - k * 0.5;
+        for (let i = 0; i < 34; i++) {
+          const u = (i * 0.618 + 0.13) % 1; // posición lateral fija de cada copo
+          const bk = ((i * 0.137 + g.t * 2.6) % 1) * back; // cuánto se ha quedado atrás
+          const lat = (u * 2 - 1) * GUST_HALF_W * (1 - 0.65 * (bk / back));
+          const s = i % 3 === 0 ? 4 : 3;
+          ctx.fillStyle = i % 2 ? '#ffffff' : '#bfeaff';
+          ctx.fillRect(Math.round(fx - g.dx * bk + qx * lat - s / 2), Math.round(fy - g.dy * bk + qy * lat - s / 2), s, s);
+        }
+        for (let s = -GUST_HALF_W; s <= GUST_HALF_W; s += 4) {
+          ctx.fillStyle = Math.abs(s) % 8 === 0 ? '#ffffff' : '#7fcfff';
+          ctx.fillRect(Math.round(fx + qx * s - 1.5), Math.round(fy + qy * s - 1.5), 3, 3);
+        }
+        ctx.globalAlpha = 1;
       }
       if (run.vineT > 0 && (run.vineT > 0.9 || Math.floor(run.t * 14) % 2 === 0)) {
         // Zarzas: ramas que giran alrededor del Gotchi, con hojas a medio camino y en la punta
