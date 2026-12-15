@@ -7,6 +7,20 @@ import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
 import {
+  initAudio,
+  isMuted,
+  play,
+  resumeAudio,
+  setBossMusic,
+  setMuted,
+  startChannel,
+  startMusic,
+  stopChannel,
+  stopMusic,
+  suspendAudio,
+  type SfxName,
+} from '@/game/sound';
+import {
   createRun,
   damageMul,
   DRAIN_R,
@@ -192,6 +206,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
   const pausedRef = useRef(false);
   const [result, setResult] = useState<Result | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [muted, setMutedState] = useState(() => isMuted());
 
   const species = speciesOf(speciesId);
   const mods = modsOf(species.type);
@@ -202,6 +217,10 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     const ctx = canvas.getContext('2d')!;
     const run = createRun(species.type);
     runRef.current = run;
+    // Audio: se crea desde el gesto del usuario que abrió la expedición; el toque en pantalla lo reanuda si el navegador lo paró.
+    if (initAudio()) startMusic();
+    const wake = () => initAudio();
+    wrap.addEventListener('pointerdown', wake);
     // Atajo de pruebas: ?oleada=2 empieza directamente con el jefe de esa oleada.
     const jump = Number(new URLSearchParams(window.location.search).get('oleada'));
     if (jump >= 1 && jump <= TOTAL_WAVES) {
@@ -614,19 +633,32 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     let shownWave = 1;
     let shownBoss = 0;
     let finished = false;
+    let chanOn = false;
     const frame = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!pausedRef.current) {
         stepRun(run, dt, direction(), Math.hypot(vw, vh) / 2, specialRef.current);
+        // Sonido: efectos que emitió el motor + el especial mantenido (sonido continuo mientras se pulsa)
+        for (const n of run.ev) play(n as SfxName);
+        run.ev.length = 0;
+        if (run.channel !== chanOn) {
+          chanOn = run.channel;
+          if (chanOn) startChannel(run.mods.special.id);
+          else stopChannel();
+        }
         if (run.phase === 'playing') {
           if (run.wave !== shownWave && run.wave <= TOTAL_WAVES) {
             shownWave = run.wave;
             banner(`Oleada ${run.wave} de ${TOTAL_WAVES}: ¡cada vez más monstruos!`);
+            play('wave');
+            setBossMusic(false);
           }
           if (run.bossOut && shownBoss !== run.wave) {
             shownBoss = run.wave;
             banner(`¡Jefe de la oleada ${run.wave}: ${BOSS_NAMES[run.wave - 1]}!`);
+            play('boss');
+            setBossMusic(true);
           }
         }
       }
@@ -634,6 +666,8 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       updateHud();
       if (run.phase !== 'playing' && !finished) {
         finished = true;
+        stopMusic();
+        play(run.phase === 'won' ? 'win' : 'lose');
         setResult({ phase: run.phase, coins: run.coins, kills: run.kills, reward: rewardOf(run) });
       }
       raf = requestAnimationFrame(frame);
@@ -642,6 +676,8 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
 
     return () => {
       cancelAnimationFrame(raf);
+      stopMusic();
+      wrap.removeEventListener('pointerdown', wake);
       ro.disconnect();
       wrap.removeEventListener('pointerdown', onDown);
       wrap.removeEventListener('pointermove', onMove);
@@ -656,17 +692,25 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
 
   const askQuit = () => {
     pausedRef.current = true;
+    suspendAudio();
     setConfirmQuit(true);
   };
   const resume = () => {
     pausedRef.current = false;
+    resumeAudio();
     setConfirmQuit(false);
   };
   const quit = () => {
     const run = runRef.current;
     if (run) run.phase = 'lost';
     pausedRef.current = false;
+    resumeAudio();
     setConfirmQuit(false);
+  };
+  const toggleMute = () => {
+    initAudio();
+    setMuted(!muted);
+    setMutedState(!muted);
   };
 
   return (
@@ -690,6 +734,9 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         <span className="exp-coins">
           <i className="coin" aria-hidden /> <span ref={coinRef}>0</span>
         </span>
+        <button className="exp-quit exp-mute" aria-label={muted ? 'Activar sonido' : 'Silenciar'} onPointerDown={(e) => e.stopPropagation()} onClick={toggleMute}>
+          {muted ? '🔇' : '🔊'}
+        </button>
         <button className="exp-quit" aria-label="Abandonar expedición" onPointerDown={(e) => e.stopPropagation()} onClick={askQuit}>
           ✕
         </button>

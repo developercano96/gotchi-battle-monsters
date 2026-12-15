@@ -240,6 +240,7 @@ export interface Run {
   prevHeld: boolean;
   aim: { x: number; y: number }; // hacia dónde apunta el chorro
   fx: Fx[];
+  ev: string[]; // eventos de sonido de este fotograma (el componente los reproduce y vacía)
   enemies: Enemy[];
   shots: Shot[];
   eshots: EShot[];
@@ -278,6 +279,7 @@ export function createRun(type: string): Run {
     prevHeld: false,
     aim: { x: 1, y: 0 },
     fx: [],
+    ev: [],
     enemies: [],
     shots: [],
     eshots: [],
@@ -351,18 +353,25 @@ export const STOMP_R = 74; // pisotón del Golem
 export const AURA_R = 48; // aura que quema al Golem cerca
 const ESHOT_SPEED = 88;
 
+const emit = (run: Run, name: string) => {
+  if (run.ev.length < 40) run.ev.push(name);
+};
+
 /** Daño al jugador respetando la invulnerabilidad breve y la coraza. */
 function damagePlayer(run: Run, dmg: number, shield: boolean, iframes = 0.5): boolean {
   if (run.hurt > 0) return false;
   run.hp -= dmg * (shield ? 0.15 : 1);
   run.hurt = shield ? 0.25 : iframes;
+  emit(run, 'hurt');
   return true;
 }
 function slam(run: Run, x: number, y: number, r: number, dmg: number, color: string, shield: boolean) {
   run.fx.push({ kind: 'ring', x, y, r, t: 0, life: 0.5, color });
+  emit(run, 'slam');
   if (dist(x, y, run.x, run.y) <= r + PLAYER_R * 0.5) damagePlayer(run, dmg, shield, 0.6);
 }
 function shootAt(run: Run, e: Enemy, dmg: number, spread: number, n: number) {
+  emit(run, 'eshot');
   const base = Math.atan2(run.y - e.y, run.x - e.x);
   for (let i = 0; i < n; i++) {
     const a = base + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
@@ -404,6 +413,7 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
         if (e.aiT <= 0) {
           e.ai = 'dash';
           e.aiT = 0.4;
+          emit(run, 'dash');
         }
         return still;
       case 'dash':
@@ -421,6 +431,7 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
       default:
         if (e.aiT <= 0 && d < 115) {
           e.ai = 'wind';
+          emit(run, 'windup');
           e.aiT = e.aiMax = BAT_WIND;
           e.locked = false;
           return still;
@@ -460,6 +471,7 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
       default:
         if (e.cd <= 0 && d < 190) {
           e.ai = 'wind';
+          emit(run, 'windup');
           e.aiT = e.aiMax = 0.95;
           e.locked = false;
           return still;
@@ -512,6 +524,7 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
       default:
         if (e.cd <= 0 && d < 130) {
           e.ai = 'wind';
+          emit(run, 'windup');
           e.aiT = e.aiMax = 0.95;
           return still;
         }
@@ -539,6 +552,7 @@ const ring = (run: Run, r: number, color: string, life = 0.45) => run.fx.push({ 
 
 /** Especiales de "pulso": un golpe fuerte que gasta de golpe la energía. */
 function firePulse(run: Run, id: SpecialId) {
+  emit(run, 'pulse');
   const m = run.mods;
   const S = (v: number) => v * damageMul(run);
   switch (id) {
@@ -798,6 +812,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
         });
       }
       run.atkCd = BASE_COOLDOWN / m.rate;
+      emit(run, 'shot');
     } else {
       run.atkCd = 0.1;
     }
@@ -815,6 +830,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       s.hit.push(e.id);
       e.hp -= s.dmg;
       e.flash = 0.12;
+      emit(run, 'hit');
       if (m.slow) e.slowT = 1.6;
       if (m.vamp) run.hp = Math.min(run.maxHp, run.hp + m.vamp);
       if (s.pierce > 0) s.pierce--;
@@ -839,6 +855,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     }
     if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
       run.hp -= def.damage * W.dmgMul * (e.ai === 'dash' ? 1.4 : 1) * (shield ? 0.15 : 1);
+      emit(run, 'hurt');
       run.hurt = shield ? 0.25 : 0.55;
       e.hitCd = 0.9;
       // pequeño empujón hacia fuera
@@ -872,6 +889,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   const dead = run.enemies.filter((e) => e.hp <= 0);
   for (const e of dead) {
     run.kills++;
+    emit(run, 'kill');
     run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_PER_KILL);
     drop(run, e);
     if (e.kind === 'boss') {
@@ -903,6 +921,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       keep.push(p);
       continue;
     }
+    emit(run, p.kind === 'coin' || p.kind === 'rupee' ? 'coin' : 'item');
     if (p.kind === 'coin' || p.kind === 'rupee') run.coins += p.value;
     else if (p.kind === 'heart') {
       run.hp = Math.min(run.maxHp, run.hp + (run.maxHp * p.value) / 100);
