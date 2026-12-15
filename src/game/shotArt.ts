@@ -72,8 +72,8 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       }
       c.globalAlpha = 1;
       // La cabeza se estira y se achata rápido, como una gota de agua que tiembla al avanzar
-      const vib = Math.sin(t * 46 + seed);
-      const vib2 = Math.sin(t * 31 + seed * 1.7);
+      const vib = Math.sin(t * 32 + seed);
+      const vib2 = Math.sin(t * 22 + seed * 1.7);
       const hx = x + px * vib2 * 0.9;
       const hy = y + py * vib2 * 0.9;
       ell(c, hx, hy, ux, uy, 4.2 + vib * 1.1, 3.1 - vib * 0.9, '#4aa8ff');
@@ -145,16 +145,19 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       // Llama: cabeza redonda, tres capas de color, cola que ondula y chispas; flota sobre su sombra
       groundShadow(c, x, y + 8, 3);
       const fy0 = y - 3;
+      // Vibra igual que la gota de agua: el cuerpo se hincha y se aplasta y se mueve un poco de lado
+      const vib = Math.sin(t * 32 + seed);
+      const vib2 = Math.sin(t * 22 + seed * 1.7);
       const layers: [string, number, number][] = [['#c9260f', 1, 1], ['#ff7a1f', 0.74, 0.8], ['#ffd34d', 0.46, 0.55]];
       for (const [col, k, len] of layers) {
         c.fillStyle = col;
-        const tail = 12.5 * len;
+        const tail = 10.5 * len;
         for (let d = 0; d <= tail; d += 1.5) {
           const f = d / tail;
-          const r = Math.max(0.6, 4.1 * k * (1 - f * f) * (1 - f * 0.35));
+          const r = Math.max(0.6, 4.3 * k * Math.sqrt(1 - f * f * 0.92) * (1 - f * 0.3) * (1 + vib * 0.14 * (1 - f)));
           const wob = Math.sin(d * 0.7 - t * 30 + seed * 0.1) * f * 2.2;
-          const qx = x - ux * d + px * wob;
-          const qy = fy0 - uy * d + py * wob - f * 3;
+          const qx = x - ux * d + px * (wob + vib2 * 0.9 * (1 - f));
+          const qy = fy0 - uy * d + py * (wob + vib2 * 0.9 * (1 - f)) - f * 3;
           c.fillRect(Math.round(qx - r), Math.round(qy - r), Math.max(1, Math.round(r * 2)), Math.max(1, Math.round(r * 2)));
         }
       }
