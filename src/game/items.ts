@@ -5,10 +5,11 @@
 export interface FoodItem {
   id: string;
   name: string;
-  kind: 'meal' | 'snack';
+  kind: 'meal' | 'snack' | 'drink';
   price: number; // monedas por cada vez que se ofrece (0 = gratis)
   hunger: number;
   happiness: number;
+  energy?: number; // energía que devuelve (bebidas)
   weight: number;
 }
 
@@ -34,6 +35,8 @@ export const FOODS: FoodItem[] = [
   { id: 'cookie', name: 'Galleta', kind: 'snack', price: 6, hunger: 5, happiness: 15, weight: 1 },
   { id: 'icecream', name: 'Helado', kind: 'snack', price: 10, hunger: 5, happiness: 18, weight: 2 },
   { id: 'cupcake', name: 'Magdalena', kind: 'snack', price: 14, hunger: 5, happiness: 25, weight: 3 },
+  // Cara a propósito: es la forma de recuperar mucha energía sin esperar a que duerma.
+  { id: 'energydrink', name: 'Bebida energética', kind: 'drink', price: 60, hunger: 0, happiness: 3, weight: 0, energy: 50 },
 ];
 
 export const TOYS: ToyItem[] = [

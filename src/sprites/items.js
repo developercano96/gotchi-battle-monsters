@@ -61,6 +61,14 @@ function cookie(c) {
   c.circle(8, 8, 1.4, '#5a3418').circle(15, 9, 1.4, '#5a3418').circle(10, 15, 1.4, '#5a3418').circle(16, 16, 1.2, '#5a3418');
 }
 
+function energydrink(c) {
+  c.rect(7, 5, 17, 21, '#2a7ad8');
+  c.rect(8, 6, 9, 20, '#5aa8f0');
+  c.rect(7, 4, 17, 5, '#d4dde6').rect(7, 21, 17, 22, '#d4dde6');
+  c.rect(10, 2, 14, 3, '#aab6c2');
+  c.poly([[14, 7], [9, 14], [12.5, 14], [10, 20], [17, 12], [13.5, 12], [16, 7]], '#ffe040');
+}
+
 // ───────────── JUGUETES ─────────────
 function ball(c) {
   c.circle(12, 12, 9, '#e8483a');
@@ -118,7 +126,7 @@ function poop(c) {
 
 const SHAPES = {
   apple: [24, apple], onigiri: [24, onigiri], fish: [24, fish], burger: [24, burger], pizza: [24, pizza],
-  icecream: [24, icecream], cupcake: [24, cupcake], candy: [24, candy], cookie: [24, cookie],
+  icecream: [24, icecream], cupcake: [24, cupcake], candy: [24, candy], cookie: [24, cookie], energydrink: [24, energydrink],
   ball: [24, ball], duck: [24, duck], blocks: [24, blocks], top: [24, top], teddy: [24, teddy], console: [24, gameConsole],
   pill: [24, pill], poop: [14, poop],
 };

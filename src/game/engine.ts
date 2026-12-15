@@ -246,16 +246,18 @@ export function feed(p: Pet, food: FoodItem): ActionResult {
   if (b) return refuse(p, b);
   if (food.kind === 'meal' && p.hunger >= 90) return refuse(p, 'No tiene hambre.');
   if (food.kind === 'snack' && p.happiness >= 95) return refuse(p, 'Ya está más que contento.');
+  if (food.kind === 'drink' && p.energy >= 85) return refuse(p, 'No necesita más energía ahora.');
   const fat = p.weight >= 16 && food.weight > 0;
   return {
     pet: {
-      ...gainXp(p, food.kind === 'meal' ? XP.meal : XP.snack),
+      ...gainXp(p, food.kind === 'meal' ? XP.meal : food.kind === 'snack' ? XP.snack : 0),
+      energy: clamp(p.energy + (food.energy ?? 0)),
       hunger: clamp(p.hunger + food.hunger),
       happiness: clamp(p.happiness + food.happiness),
       weight: p.weight + food.weight,
       health: clamp(p.health - (fat && food.kind === 'snack' ? 4 : 0)),
     },
-    msg: fat ? `¡Ñam! ${food.name}. Cuidado, está engordando...` : `¡Ñam! ${food.name}.`,
+    msg: food.kind === 'drink' ? `¡Glup, glup! ${food.name}. ¡Con las pilas cargadas!` : fat ? `¡Ñam! ${food.name}. Cuidado, está engordando...` : `¡Ñam! ${food.name}.`,
     ok: true,
   };
 }

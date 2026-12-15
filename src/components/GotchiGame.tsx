@@ -583,7 +583,13 @@ export function GotchiGame() {
               <FoodCard key={f.id} food={f} coins={wallet.coins} onPick={doFeed} />
             ))}
           </div>
-          <p className="muted">Las golosinas alegran más, pero engordan y pueden poner malo a un Gotchi gordito.</p>
+          <h3>Bebidas</h3>
+          <div className="items">
+            {FOODS.filter((f) => f.kind === 'drink').map((f) => (
+              <FoodCard key={f.id} food={f} coins={wallet.coins} onPick={doFeed} />
+            ))}
+          </div>
+          <p className="muted">Las golosinas alegran más, pero engordan y pueden poner malo a un Gotchi gordito. La bebida energética es cara, pero devuelve mucha energía de golpe.</p>
         </Sheet>
       )}
 
@@ -890,7 +896,7 @@ function FoodCard({ food, coins, onPick }: { food: FoodItem; coins: number; onPi
       <ItemIcon id={food.id} className="item-icon" />
       <span className="item-name">{food.name}</span>
       <span className="item-fx">
-        {food.hunger > 0 ? `🍖 +${food.hunger} ` : ''}😊 +{food.happiness}
+        {food.hunger > 0 ? `🍖 +${food.hunger} ` : ''}{food.energy ? `⚡ +${food.energy} ` : ''}😊 +{food.happiness}
         {food.weight >= 3 ? ' ⚖️' : ''}
       </span>
       <span className="price">{food.price === 0 ? 'Gratis' : <><Coin /> {food.price}</>}</span>
