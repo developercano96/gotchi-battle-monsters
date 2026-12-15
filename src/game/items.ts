@@ -36,7 +36,7 @@ export const FOODS: FoodItem[] = [
   { id: 'icecream', name: 'Helado', kind: 'snack', price: 10, hunger: 5, happiness: 18, weight: 2 },
   { id: 'cupcake', name: 'Magdalena', kind: 'snack', price: 14, hunger: 5, happiness: 25, weight: 3 },
   // Cara a propósito: es la forma de recuperar mucha energía sin esperar a que duerma.
-  { id: 'energydrink', name: 'Bebida energética', kind: 'drink', price: 60, hunger: 0, happiness: 3, weight: 0, energy: 50 },
+  { id: 'energydrink', name: 'Bebida energética', kind: 'drink', price: 200, hunger: 0, happiness: 3, weight: 0, energy: 50 },
 ];
 
 export const TOYS: ToyItem[] = [

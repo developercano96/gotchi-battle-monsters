@@ -108,4 +108,4 @@ OAuth 2.0 de Google con flujo de código (sin librerías; `src/server/google.ts`
 Al iniciar sesión, la primera sincronización compara la partida local con la de la cuenta y gana la más reciente.
 ## Bebida energética
 
-En el menú de comida, sección *Bebidas*: **Bebida energética, 60 monedas** (cara a propósito), devuelve **+50 de energía** de golpe y +3 de ánimo. No se puede dar si la energía ya está en 85 o más y no da experiencia.
+En el menú de comida, sección *Bebidas*: **Bebida energética, 200 monedas** (cara a propósito), devuelve **+50 de energía** de golpe y +3 de ánimo. No se puede dar si la energía ya está en 85 o más y no da experiencia.
