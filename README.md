@@ -95,5 +95,14 @@ El progreso (plantilla de Gotchis + cartera) se guarda en local **y** en un back
 - **Base de datos**: Neon Postgres, proyecto `gotchi-battle-monsters` (org Gadexia). Rama `main` = producción, rama `dev` = local y Preview. Tablas `players` y `saves` (un documento JSON por jugador con número de revisión).
 - **API** (Next.js route handlers, driver `@neondatabase/serverless`): `POST /api/player` crea un jugador anónimo y devuelve `playerId` + secreto (en la base solo queda el hash); `GET/PUT /api/save` leen y guardan con `Authorization: Bearer <playerId>.<secreto>`. El PUT usa revisiones: si otro dispositivo guardó antes, responde 409 con sus datos.
 - **Cliente** (`src/game/cloud.ts`): al abrir el juego gana lo más reciente (nube o local); después sube solo los **cambios reales** (acciones, compras, cambios de Gotchi) cada 15 s y al cerrar. El paso pasivo del tiempo no se sube: se recalcula con la hora. Sin conexión sigue funcionando en local y reintenta.
-- **Login (pendiente)**: hoy el jugador es anónimo y ligado al navegador. `players.user_id` ya existe para enlazarlo a una cuenta cuando haya login; hasta entonces no se puede retomar la partida desde otro dispositivo.
+- **Login con Google**: ver sección siguiente. Sin iniciar sesión el jugador es anónimo y queda ligado al navegador.
 - Variable de entorno: `DATABASE_URL` (en `.env.local` para desarrollo; en Vercel por entorno).
+## Login con Google
+
+OAuth 2.0 de Google con flujo de código (sin librerías; `src/server/google.ts`). Variables: `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`. URI de redirección autorizadas: `<origen>/api/auth/callback` (local `http://localhost:3100`, producción `https://gotchi-battle-monsters.vercel.app`).
+
+1. `POST /api/auth/start` guarda un `state` (y el jugador anónimo actual) y devuelve la URL de Google; el `state` también va en una cookie HttpOnly.
+2. `GET /api/auth/callback` canjea el código, valida el `id_token` (emisor, audiencia, caducidad) y **enlaza** la partida anónima a la cuenta (o usa la que ya tenía la cuenta). Deja un ticket de un solo uso.
+3. `POST /api/auth/claim` canjea el ticket por credenciales propias de ese dispositivo (tabla `sessions`; varios dispositivos a la vez). `POST /api/auth/logout` borra la sesión de ese dispositivo. `GET /api/me` devuelve nombre y correo.
+
+Al iniciar sesión, la primera sincronización compara la partida local con la de la cuenta y gana la más reciente.

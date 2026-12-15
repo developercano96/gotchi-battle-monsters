@@ -89,3 +89,58 @@ export async function push(snap: Snapshot, keepalive = false): Promise<PushResul
     return { status: 'error' };
   }
 }
+// ───────────── Cuenta de Google ─────────────
+
+export interface Profile {
+  loggedIn: boolean;
+  email: string | null;
+  name: string | null;
+}
+
+/** Perfil de la sesión actual (null si no hay conexión). */
+export async function me(): Promise<Profile | null> {
+  const c = readCreds();
+  if (!c) return { loggedIn: false, email: null, name: null };
+  try {
+    const res = await fetch('/api/me', { headers: auth(c), cache: 'no-store' });
+    return res.ok ? ((await res.json()) as Profile) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Devuelve la URL de Google a la que hay que ir (enlaza la partida anónima actual a la cuenta). */
+export async function startLogin(): Promise<{ url: string } | { error: string }> {
+  const c = await creds();
+  try {
+    const res = await fetch('/api/auth/start', { method: 'POST', headers: c ? auth(c) : {} });
+    const j = (await res.json()) as { url?: string; error?: string };
+    return j.url ? { url: j.url } : { error: j.error ?? 'error' };
+  } catch {
+    return { error: 'offline' };
+  }
+}
+
+/** Canjea el ticket que trae la vuelta de Google por las credenciales de este dispositivo. */
+export async function claimLogin(ticket: string): Promise<Profile | null> {
+  try {
+    const res = await fetch('/api/auth/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { playerId: string; secret: string; email: string | null; name: string | null };
+    writeCreds({ playerId: j.playerId, secret: j.secret, rev: 0 });
+    return { loggedIn: true, email: j.email, name: j.name };
+  } catch {
+    return null;
+  }
+}
+
+/** Cierra la sesión de este dispositivo: olvida las credenciales (la partida local se conserva). */
+export async function logout(): Promise<void> {
+  const c = readCreds();
+  if (c) await fetch('/api/auth/logout', { method: 'POST', headers: auth(c) }).catch(() => undefined);
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // nada que hacer
+  }
+}

@@ -33,7 +33,7 @@ import {
 } from '@/game/engine';
 import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
 import { loadRoster, loadWallet, saveRoster, saveWallet } from '@/game/storage';
-import { pull, push, type Snapshot } from '@/game/cloud';
+import { claimLogin, logout, me, pull, push, startLogin, type Profile, type Snapshot } from '@/game/cloud';
 import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS, MAX_GOTCHIS, newEgg, newRoster, type Roster } from '@/game/roster';
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
@@ -42,7 +42,7 @@ import { Expedition } from './Expedition';
 import { TYPE_MODS } from '@/game/expedition';
 import { ItemIcon } from './ItemIcon';
 
-type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug' | 'gotchis';
+type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug' | 'gotchis' | 'account';
 const SPEEDS = [1, 60, 600, 3600];
 const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
@@ -59,6 +59,8 @@ export function GotchiGame() {
   const [exploring, setExploring] = useState(false);
   const [roster, setRoster] = useState<Roster | null>(null);
   const [eggPick, setEggPick] = useState(false); // eligiendo el tipo del huevo de 1000
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const rosterRef = useRef<Roster | null>(null);
   // Sincronización en la nube: solo se suben cambios reales (acciones, compras, cambios de Gotchi)
@@ -231,6 +233,55 @@ export function GotchiGame() {
       window.removeEventListener('pagehide', hide);
     };
   }, [adopt, flush, say]);
+
+  // Vuelta de Google: `/?login=<ticket>`. Se canjea, se limpia la URL y se vuelve a sincronizar con la cuenta.
+  const claimedRef = useRef(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('login');
+    const done = async () => {
+      setProfile(await me());
+    };
+    if (!q || claimedRef.current) {
+      void done();
+      return;
+    }
+    claimedRef.current = true;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (q === 'error') {
+      say('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
+      void done();
+      return;
+    }
+    void claimLogin(q).then((p) => {
+      if (!p) say('El inicio de sesión ha caducado. Inténtalo de nuevo.');
+      else {
+        setProfile(p);
+        syncedRef.current = false; // vuelve a comparar con la nube de la cuenta (gana lo más reciente)
+        say(`✅ Sesión iniciada como ${p.name ?? p.email ?? 'tu cuenta'}.`);
+      }
+    });
+  }, [say]);
+
+  const doLogin = async () => {
+    setLoginBusy(true);
+    await flush(); // sube lo pendiente antes de salir hacia Google
+    const r = await startLogin();
+    if ('url' in r) {
+      window.location.href = r.url;
+      return;
+    }
+    setLoginBusy(false);
+    say(r.error === 'not_configured' ? 'El inicio de sesión con Google aún no está activado en este servidor.' : 'No se pudo conectar. Revisa tu conexión.');
+  };
+
+  const doLogout = async () => {
+    await flush();
+    await logout();
+    setProfile({ loggedIn: false, email: null, name: null });
+    syncedRef.current = false;
+    setModal(null);
+    say('Sesión cerrada. Tu partida sigue en este dispositivo.');
+  };
 
   const changeSpeed = (s: number) => {
     speedRef.current = s;
@@ -438,6 +489,9 @@ export function GotchiGame() {
           </div>
         </div>
         <div className="top-right">
+          <button className="coins" aria-label="Cuenta" onClick={() => setModal('account')}>
+            {profile?.loggedIn ? '👤' : '☁️'}
+          </button>
           <button className="coins" aria-label="Tus Gotchis" onClick={() => { setEggPick(false); setModal('gotchis'); }}>
             🐣 {roster?.slots.length ?? 1}/{MAX_GOTCHIS}
           </button>
@@ -548,6 +602,37 @@ export function GotchiGame() {
           <button className="btn ghost wide" onClick={() => setModal('shop')}>
             🛒 Ir a la tienda
           </button>
+        </Sheet>
+      )}
+
+      {modal === 'account' && (
+        <Sheet title="Tu cuenta" onClose={() => setModal(null)}>
+          {profile?.loggedIn ? (
+            <>
+              <p>
+                Sesión iniciada como <b>{profile.name ?? profile.email}</b>
+                {profile.name && profile.email ? <span className="muted"> ({profile.email})</span> : null}.
+              </p>
+              <p className="muted">Tu progreso (Gotchis, huevos, monedas y niveles) se guarda en la nube y puedes seguirlo desde cualquier dispositivo iniciando sesión con la misma cuenta.</p>
+              <button className="btn ghost wide" onClick={doLogout}>
+                Cerrar sesión en este dispositivo
+              </button>
+            </>
+          ) : (
+            <>
+              <p>Inicia sesión para <b>no perder tu progreso</b> y poder jugar desde otro móvil u ordenador.</p>
+              <button className="btn google wide" onClick={doLogin} disabled={loginBusy}>
+                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden>
+                  <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+                  <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z" />
+                  <path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z" />
+                  <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+                </svg>
+                {loginBusy ? 'Conectando…' : 'Continuar con Google'}
+              </button>
+              <p className="muted">Tu partida actual se enlaza a la cuenta: no se pierde nada. Mientras no inicies sesión, el progreso queda guardado solo ligado a este navegador.</p>
+            </>
+          )}
         </Sheet>
       )}
 
