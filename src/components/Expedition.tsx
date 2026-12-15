@@ -16,7 +16,10 @@ import {
   modsOf,
   PLAYER_R,
   BOSS_NAMES,
+  AURA_R,
   rewardOf,
+  SLAM_R,
+  STOMP_R,
   stepRun,
   TORRENT_LEN,
   TOTAL_WAVES,
@@ -354,6 +357,40 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         ctx.drawImage(im.c, sx(p.x - im.w / 2), sy(p.y - im.h / 2 + bob));
       }
 
+      // Avisos en el suelo: lo que va a pasar y dónde (para poder esquivarlo)
+      const zone = (cx: number, cy: number, r: number, prog: number, color: string) => {
+        ctx.globalAlpha = 0.12 + 0.25 * prog;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(sx(cx), sy(cy), r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.5 + 0.5 * prog;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx(cx), sy(cy), r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      };
+      for (const e of run.enemies) {
+        const prog = e.ai === 'wind' ? 1 - Math.max(0, e.aiT) / e.aiMax : 0;
+        if (e.kind === 'bat' && e.ai === 'wind' && e.locked) {
+          // Línea de embestida: dónde va a pasar el murciélago
+          ctx.fillStyle = '#ff4a4a';
+          for (let d = 10; d < 80; d += 6) ctx.fillRect(sx(e.x + e.dx * d) - 1, sy(e.y + e.dy * d) - 1, 2, 2);
+        } else if (e.kind === 'boss' && e.variant === 1 && e.ai === 'wind' && e.locked) zone(e.tx, e.ty, SLAM_R, prog, '#ff4a4a');
+        else if (e.kind === 'boss' && e.variant === 3) {
+          if (e.ai === 'wind') zone(e.x, e.y, STOMP_R, prog, '#ff6a1a');
+          // Aura permanente: se ve el radio en el que quema
+          ctx.globalAlpha = 0.16 + Math.sin(run.t * 6) * 0.05;
+          ctx.fillStyle = '#ff6a1a';
+          ctx.beginPath();
+          ctx.arc(sx(e.x), sy(e.y), AURA_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+
       // Gotchi y enemigos ordenados por profundidad (los de más abajo, delante)
       const drawables: { y: number; draw: () => void }[] = [];
       for (const e of run.enemies) {
@@ -367,11 +404,16 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             let h = im.h * k;
             const wob = Math.sin(run.t * (e.kind === 'bat' || boss === 2 ? 14 : 7) + e.id);
             // Murciélagos y el Conde Vampiro vuelan; el Rey Slime se aplasta al botar; el Golem pisa fuerte.
-            const lift = e.kind === 'bat' ? 6 + wob * 3 : boss === 2 ? 8 + wob * 3 : boss === 3 ? Math.abs(wob) * 1.5 : 0;
-            if (e.kind === 'slime' || boss === 1) h = Math.round(h * (1 + wob * 0.07));
+            let lift = e.kind === 'bat' ? 6 + wob * 3 : boss === 2 ? 8 + wob * 3 : boss === 3 ? Math.abs(wob) * 1.5 : 0;
+            if (e.kind === 'slime' || (boss === 1 && e.ai === 'chase')) h = Math.round(h * (1 + wob * 0.07));
+            // Avisos del propio sprite: el murciélago tiembla antes de embestir, el Rey Slime se agacha y salta.
+            const shake = e.ai === 'wind' && e.kind === 'bat' ? Math.round(Math.sin(run.t * 70) * 1.5) : 0;
+            if (boss === 1 && e.ai === 'wind') h = Math.round(h * (1 - 0.22 * (1 - e.aiT / e.aiMax)));
+            if (boss === 1 && e.ai === 'leap') lift += Math.sin((1 - e.aiT / e.aiMax) * Math.PI) * 24;
+            if (e.kind === 'bat' && e.ai === 'dash') lift = 3;
             const r = ENEMIES[e.kind].radius;
             shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8);
-            ctx.drawImage(e.flash > 0 ? im.flash : im.c, sx(e.x - w / 2), sy(e.y + r * 0.6 - h - lift), w, h);
+            ctx.drawImage(e.flash > 0 ? im.flash : im.c, sx(e.x - w / 2) + shake, sy(e.y + r * 0.6 - h - lift), w, h);
             if (e.kind === 'boss') {
               const bw = 40;
               ctx.fillStyle = '#1b1b2f';
@@ -412,6 +454,18 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         ctx.fillRect(x - 2, y - 1, 5, 3);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x, y - 1, 1, 3);
+      }
+
+      // Proyectiles enemigos (esquivables)
+      for (const s of run.eshots) {
+        const x = sx(s.x);
+        const y = sy(s.y);
+        ctx.fillStyle = '#2a0f45';
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+        ctx.fillStyle = '#c15bff';
+        ctx.fillRect(x - 3, y - 3, 6, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
       }
 
       // Efectos de los ataques especiales
@@ -457,7 +511,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         }
       }
       if (run.vineT > 0 && (run.vineT > 0.9 || Math.floor(run.t * 14) % 2 === 0)) {
-        // Látigo cepa: ramas que giran alrededor del Gotchi, con hojas a medio camino y en la punta
+        // Zarzas: ramas que giran alrededor del Gotchi, con hojas a medio camino y en la punta
         for (let k = 0; k < VINE_COUNT; k++) {
           const width = (s: number) => (s < VINE_LEN * 0.35 ? 5 : s < VINE_LEN * 0.7 ? 4 : 3);
           const at = (s: number, w: number, color: string) => {

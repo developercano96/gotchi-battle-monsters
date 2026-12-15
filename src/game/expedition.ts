@@ -26,8 +26,8 @@ export interface WaveDef {
 }
 export const WAVES: WaveDef[] = [
   { quota: 45, interval: 1.0, hpMul: 1, dmgMul: 1, bossHp: 320, maxEnemies: 36 },
-  { quota: 70, interval: 0.8, hpMul: 1.35, dmgMul: 1.12, bossHp: 520, maxEnemies: 44 },
-  { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.3, bossHp: 800, maxEnemies: 52 },
+  { quota: 70, interval: 0.8, hpMul: 1.35, dmgMul: 1.08, bossHp: 520, maxEnemies: 44 },
+  { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.2, bossHp: 800, maxEnemies: 52 },
 ];
 export const TOTAL_WAVES = WAVES.length;
 /** Un jefe distinto por oleada (el sprite se elige con `Enemy.variant`). */
@@ -64,7 +64,7 @@ export const TORRENT_LEN = 115;
 export const WHIRL_R = 44;
 export const DRAIN_R = 72;
 
-// Látigo cepa (planta): ramas que giran alrededor del Gotchi durante unos segundos.
+// Zarzas (planta): ramas que giran alrededor del Gotchi durante unos segundos.
 export const VINE_COUNT = 3;
 export const VINE_LEN = 54;
 export const VINE_TIME = 5;
@@ -118,7 +118,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   planta: {
     ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
-    special: { id: 'vines', name: 'Látigo cepa', icon: '🌿', mode: 'pulse', amount: 45, info: 'ramas que giran a tu alrededor y golpean' },
+    special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 45, info: 'ramas que giran a tu alrededor y golpean' },
   },
   tierra: {
     ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95,
@@ -164,6 +164,27 @@ export interface Enemy {
   flash: number;
   variant: number; // jefes: 1..3 según la oleada (0 en el resto)
   vineCd: number; // espera hasta poder recibir otro golpe de rama
+  // Inteligencia: máquina de estados sencilla (ver `enemyMove`)
+  ai: 'chase' | 'wind' | 'dash' | 'leap' | 'rest'; // perseguir, preparar ataque, embestir, saltar, recuperarse
+  aiT: number; // tiempo que queda en el estado actual
+  aiMax: number; // duración total del estado (para dibujar el aviso)
+  cd: number; // espera hasta el próximo ataque
+  auraCd: number; // el Golem: espera entre golpes de su aura
+  locked: boolean; // la dirección/objetivo del ataque ya está fijada (el jugador puede reaccionar)
+  dx: number;
+  dy: number;
+  tx: number;
+  ty: number;
+  side: number; // 1 o -1: hacia dónde da vueltas el Conde Vampiro
+}
+/** Proyectil enemigo (esquivable). */
+export interface EShot {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  dmg: number;
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -214,13 +235,14 @@ export interface Run {
   power: number; // objetos de poder recogidos
   itemCd: number;
   energy: number;
-  vineT: number; // segundos que le quedan a las ramas del látigo cepa
+  vineT: number; // segundos que le quedan a las ramas de las zarzas
   channel: boolean; // especial "mantenido" activo
   prevHeld: boolean;
   aim: { x: number; y: number }; // hacia dónde apunta el chorro
   fx: Fx[];
   enemies: Enemy[];
   shots: Shot[];
+  eshots: EShot[];
   pickups: Pickup[];
   coins: number;
   kills: number;
@@ -258,6 +280,7 @@ export function createRun(type: string): Run {
     fx: [],
     enemies: [],
     shots: [],
+    eshots: [],
     pickups: [],
     coins: 0,
     kills: 0,
@@ -304,7 +327,199 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     flash: 0,
     variant: kind === 'boss' ? Math.min(run.wave, TOTAL_WAVES) : 0,
     vineCd: 0,
+    ai: 'chase',
+    aiT: kind === 'bat' ? 1 + rnd() * 1.5 : 0,
+    aiMax: 1,
+    cd: kind === 'boss' ? 2 + rnd() : 0,
+    auraCd: 0,
+    locked: false,
+    dx: 0,
+    dy: 0,
+    tx: 0,
+    ty: 0,
+    side: rnd() < 0.5 ? 1 : -1,
   });
+}
+
+// ───────────── Inteligencia de enemigos y jefes ─────────────
+
+const BAT_DASH = 190; // velocidad de la embestida del murciélago
+const BAT_WIND = 0.65; // tiempo que se queda quieto antes de embestir
+const BAT_LOCK = 0.28; // desde aquí (segundos antes de salir) la dirección ya está fijada
+export const SLAM_R = 38; // aplastón del Rey Slime
+export const STOMP_R = 74; // pisotón del Golem
+export const AURA_R = 48; // aura que quema al Golem cerca
+const ESHOT_SPEED = 88;
+
+/** Daño al jugador respetando la invulnerabilidad breve y la coraza. */
+function damagePlayer(run: Run, dmg: number, shield: boolean, iframes = 0.5): boolean {
+  if (run.hurt > 0) return false;
+  run.hp -= dmg * (shield ? 0.15 : 1);
+  run.hurt = shield ? 0.25 : iframes;
+  return true;
+}
+function slam(run: Run, x: number, y: number, r: number, dmg: number, color: string, shield: boolean) {
+  run.fx.push({ kind: 'ring', x, y, r, t: 0, life: 0.5, color });
+  if (dist(x, y, run.x, run.y) <= r + PLAYER_R * 0.5) damagePlayer(run, dmg, shield, 0.6);
+}
+function shootAt(run: Run, e: Enemy, dmg: number, spread: number, n: number) {
+  const base = Math.atan2(run.y - e.y, run.x - e.x);
+  for (let i = 0; i < n; i++) {
+    const a = base + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
+    run.eshots.push({ x: e.x, y: e.y - 4, vx: Math.cos(a) * ESHOT_SPEED, vy: Math.sin(a) * ESHOT_SPEED, life: 3.6, dmg });
+  }
+}
+
+/**
+ * Velocidad del enemigo este fotograma. Cada tipo tiene su comportamiento:
+ * - Slime: avanza a saltitos.
+ * - Murciélago: se acerca, se queda quieto un momento (aviso), fija la dirección y embiste rápido; luego descansa.
+ * - Rey Slime (jefe 1): agacha, fija un punto y salta encima aplastando (zona marcada en el suelo).
+ * - Conde Vampiro (jefe 2): mantiene la distancia, da vueltas y dispara abanicos de proyectiles esquivables.
+ * - Golem (jefe 3): lento; quema si pasas cerca (aura) y de vez en cuando da un pisotón avisado.
+ */
+function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: WaveDef, shield: boolean) {
+  const ux = (run.x - e.x) / d;
+  const uy = (run.y - e.y) / d;
+  const still = { vx: 0, vy: 0 };
+  const slow = e.slowT > 0 ? 1 - run.mods.slow : 1;
+  const chase = d > ENEMIES[e.kind].radius * 0.6 ? { vx: ux * sp, vy: uy * sp } : still;
+  e.aiT -= dt;
+  e.cd -= dt;
+  e.auraCd -= dt;
+
+  if (e.kind === 'slime') {
+    const hop = Math.max(0, Math.sin(run.t * 3 + e.id)) * 3;
+    return { vx: chase.vx * hop, vy: chase.vy * hop };
+  }
+
+  if (e.kind === 'bat') {
+    switch (e.ai) {
+      case 'wind':
+        if (!e.locked && e.aiT <= BAT_LOCK) {
+          e.locked = true;
+          e.dx = ux;
+          e.dy = uy;
+        }
+        if (e.aiT <= 0) {
+          e.ai = 'dash';
+          e.aiT = 0.4;
+        }
+        return still;
+      case 'dash':
+        if (e.aiT <= 0) {
+          e.ai = 'rest';
+          e.aiT = 0.7;
+        }
+        return { vx: e.dx * BAT_DASH * slow, vy: e.dy * BAT_DASH * slow };
+      case 'rest':
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.aiT = 1.6 + rnd() * 1.4;
+        }
+        return still;
+      default:
+        if (e.aiT <= 0 && d < 115) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = BAT_WIND;
+          e.locked = false;
+          return still;
+        }
+        return chase;
+    }
+  }
+
+  if (e.kind === 'boss' && e.variant === 1) {
+    switch (e.ai) {
+      case 'wind': // se agacha; a mitad fija el punto de aterrizaje
+        if (!e.locked && e.aiT <= e.aiMax * 0.55) {
+          e.locked = true;
+          e.tx = run.x;
+          e.ty = run.y;
+        }
+        if (e.aiT <= 0) {
+          e.ai = 'leap';
+          e.aiT = e.aiMax = 0.45;
+          e.dx = (e.tx - e.x) / 0.45;
+          e.dy = (e.ty - e.y) / 0.45;
+        }
+        return still;
+      case 'leap':
+        if (e.aiT <= 0) {
+          e.ai = 'rest';
+          e.aiT = 0.8;
+          slam(run, e.x, e.y, SLAM_R, 16 * W.dmgMul, '#e04a4a', shield);
+        }
+        return { vx: e.dx, vy: e.dy };
+      case 'rest':
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.cd = 2.6 + rnd() * 1.2;
+        }
+        return still;
+      default:
+        if (e.cd <= 0 && d < 190) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = 0.95;
+          e.locked = false;
+          return still;
+        }
+        return chase;
+    }
+  }
+
+  if (e.kind === 'boss' && e.variant === 2) {
+    if (e.ai === 'wind') {
+      e.flash = 0.06; // parpadea antes de disparar
+      if (e.aiT <= 0) {
+        const rage = e.hp < e.maxHp * 0.5;
+        shootAt(run, e, 8 * W.dmgMul, 0.3, rage ? 5 : 3);
+        e.ai = 'chase';
+        e.cd = rage ? 1.5 : 2.2;
+      }
+      return still;
+    }
+    if (e.cd <= 0) {
+      e.ai = 'wind';
+      e.aiT = e.aiMax = 0.45;
+      return still;
+    }
+    // Mantiene la distancia (≈ 100-150 px) y da vueltas alrededor del jugador
+    if (rnd() < dt * 0.3) e.side = -e.side;
+    const sv = 40 * slow;
+    if (d < 100) return { vx: -ux * sv * 1.2, vy: -uy * sv * 1.2 };
+    if (d > 150) return { vx: ux * sv, vy: uy * sv };
+    return { vx: -uy * e.side * sv * 0.8, vy: ux * e.side * sv * 0.8 };
+  }
+
+  if (e.kind === 'boss' && e.variant === 3) {
+    // Aura: quema si te quedas pegado a él
+    if (d < AURA_R + PLAYER_R && e.auraCd <= 0 && damagePlayer(run, 6 * W.dmgMul, shield, 0.35)) e.auraCd = 0.5;
+    switch (e.ai) {
+      case 'wind': // pisotón: zona marcada alrededor del Golem
+        if (e.aiT <= 0) {
+          e.ai = 'rest';
+          e.aiT = 0.8;
+          slam(run, e.x, e.y, STOMP_R, 14 * W.dmgMul, '#ff6a1a', shield);
+        }
+        return still;
+      case 'rest':
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.cd = 5.5 + rnd() * 2;
+        }
+        return still;
+      default:
+        if (e.cd <= 0 && d < 130) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = 0.95;
+          return still;
+        }
+        return chase;
+    }
+  }
+
+  return chase; // bruto y cualquier otro: perseguir
 }
 
 // ───────────── Ataques especiales ─────────────
@@ -373,7 +588,7 @@ function firePulse(run: Run, id: SpecialId) {
   }
 }
 
-/** Ramas del látigo cepa: golpean a los enemigos que tocan mientras giran. */
+/** Ramas de las zarzas: golpean a los enemigos que tocan mientras giran. */
 function vineStep(run: Run, dt: number) {
   if (run.vineT <= 0) return;
   run.vineT = Math.max(0, run.vineT - dt);
@@ -616,13 +831,14 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     e.slowT = Math.max(0, e.slowT - dt);
     e.freeze = Math.max(0, e.freeze - dt);
     const d = dist(e.x, e.y, run.x, run.y) || 1;
-    const sp = e.freeze > 0 ? 0 : def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
-    if (d > def.radius * 0.6) {
-      e.x += ((run.x - e.x) / d) * sp * dt;
-      e.y += ((run.y - e.y) / d) * sp * dt;
+    const sp = def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
+    if (e.freeze <= 0) {
+      const mv = enemyMove(run, e, dt, d, sp, W, shield);
+      e.x += mv.vx * dt;
+      e.y += mv.vy * dt;
     }
     if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
-      run.hp -= def.damage * W.dmgMul * (shield ? 0.15 : 1);
+      run.hp -= def.damage * W.dmgMul * (e.ai === 'dash' ? 1.4 : 1) * (shield ? 0.15 : 1);
       run.hurt = shield ? 0.25 : 0.55;
       e.hitCd = 0.9;
       // pequeño empujón hacia fuera
@@ -630,6 +846,14 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       e.y -= ((run.y - e.y) / d) * 7;
     }
   }
+  // Proyectiles enemigos: avanzan en línea recta y se pueden esquivar
+  for (const s of run.eshots) {
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.life -= dt;
+    if (s.life > 0 && dist(s.x, s.y, run.x, run.y) < PLAYER_R + 4 && damagePlayer(run, s.dmg, shield, 0.5)) s.life = 0;
+  }
+  run.eshots = run.eshots.filter((s) => s.life > 0);
   for (let i = 0; i < run.enemies.length; i++) {
     for (let j = i + 1; j < run.enemies.length; j++) {
       const a = run.enemies[i];
