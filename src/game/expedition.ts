@@ -69,10 +69,10 @@ export const RADIANCE_RAMP = 2.5; // segundos hasta el daño máximo manteniendo
 // Zarzas (planta): ramas que giran alrededor del Gotchi durante unos segundos.
 export const VINE_COUNT = 3;
 export const VINE_LEN = 54;
-export const VINE_TIME = 5;
+export const VINE_TIME = 4;
 const VINE_SPIN = 5.5; // rad/s
-const VINE_HIT = 15; // daño por golpe (× multiplicador)
-const VINE_HIT_CD = 0.4; // cada enemigo puede recibir un golpe de rama cada tanto
+const VINE_HIT = 8; // daño por golpe (× multiplicador)
+const VINE_HIT_CD = 0.6; // cada enemigo puede recibir un golpe de rama cada tanto
 // Terremoto (tierra): zona fija que tiembla y daña a lo que hay dentro.
 export const QUAKE_R = 90;
 export const QUAKE_TIME = 2;
@@ -142,7 +142,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   planta: {
     ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
-    special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 45, info: 'ramas que giran a tu alrededor y golpean' },
+    special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 55, info: 'ramas que giran a tu alrededor y golpean' },
   },
   tierra: {
     ...base, color: '#b08a5a', role: 'Tanque', label: 'Piedras rodantes que atraviesan hasta 3 enemigos', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95, pierce: 2, shot: 'rock', shotSpeed: 105,
@@ -851,7 +851,8 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   vineStep(run, dt);
   gustStep(run, dt);
   zoneStep(run, dt);
-  if (!run.channel) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
+  // Ni los especiales mantenidos ni las zarzas activas dejan regenerar energía mientras duran
+  if (!run.channel && run.vineT <= 0) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
   for (const f of run.fx) f.t += dt;
   run.fx = run.fx.filter((f) => f.t < f.life);
   const shield = run.channel && spc.id === 'shell';
@@ -997,7 +998,8 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   for (const e of dead) {
     run.kills++;
     emit(run, 'kill');
-    run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_PER_KILL);
+    // Las zarzas matan en masa: mientras están activas, cada muerte devuelve solo un tercio de energía
+    run.energy = Math.min(ENERGY_MAX, run.energy + (run.vineT > 0 ? ENERGY_PER_KILL / 3 : ENERGY_PER_KILL));
     drop(run, e);
     if (e.kind === 'boss') {
       // Jefe caído: siguiente oleada (o victoria si era la última)
