@@ -63,6 +63,8 @@ export const HOLD_MIN = 8; // energía mínima para empezar un especial "manteni
 export const TORRENT_LEN = 115;
 export const WHIRL_R = 44;
 export const DRAIN_R = 72;
+export const RADIANCE_R = 80; // radio del halo de luz
+export const RADIANCE_RAMP = 2.5; // segundos hasta el daño máximo manteniendo pulsado
 
 // Zarzas (planta): ramas que giran alrededor del Gotchi durante unos segundos.
 export const VINE_COUNT = 3;
@@ -93,7 +95,7 @@ export function vinePoint(t: number, k: number, s: number) {
   return { x: Math.cos(a) * r, y: Math.sin(a) * r };
 }
 
-export type SpecialId = 'nova' | 'vines' | 'quake' | 'storm' | 'blizzard' | 'flash' | 'torrent' | 'whirl' | 'drain' | 'shell';
+export type SpecialId = 'nova' | 'vines' | 'quake' | 'storm' | 'blizzard' | 'radiance' | 'torrent' | 'whirl' | 'drain' | 'shell';
 export interface SpecialDef {
   id: SpecialId;
   name: string;
@@ -129,7 +131,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   agua: {
     ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorros que atraviesan enemigos', pierce: 1, hp: 1.1,
-    special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'mantén pulsado: chorro continuo' },
+    special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'chorro continuo' },
   },
   planta: {
     ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
@@ -141,7 +143,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   aire: {
     ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2,
-    special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'mantén pulsado: remolino que daña y empuja' },
+    special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'remolino que daña y empuja' },
   },
   rayo: {
     ...base, color: '#ffe040', role: 'Cañón de cristal', label: 'Descargas dobles, frágil', multi: 2, dmg: 0.85, hp: 0.75,
@@ -153,15 +155,15 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   sombra: {
     ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85,
-    special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'mantén pulsado: absorbe vida de los enemigos' },
+    special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'absorbe vida de los enemigos' },
   },
   luz: {
     ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2, dmg: 1.15, rate: 1.1,
-    special: { id: 'flash', name: 'Destello', icon: '✨', mode: 'pulse', amount: 45, info: 'daña y atrae todo el botín del suelo' },
+    special: { id: 'radiance', name: 'Resplandor', icon: '✨', mode: 'hold', amount: 24, info: 'un halo que quema cada vez más y atrae el botín' },
   },
   metal: {
     ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.95,
-    special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'mantén pulsado: casi no recibes daño' },
+    special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'casi no recibes daño' },
   },
 };
 export const modsOf = (type: string): TypeMods => TYPE_MODS[type] ?? TYPE_MODS.fuego;
@@ -253,6 +255,7 @@ export interface Run {
   vineT: number; // segundos que le quedan a las ramas de las zarzas
   gusts: Gust[]; // olas de la ventisca en vuelo
   channel: boolean; // especial "mantenido" activo
+  chT: number; // segundos que lleva activo el especial mantenido (el Resplandor crece con él)
   prevHeld: boolean;
   aim: { x: number; y: number }; // hacia dónde apunta el chorro
   fx: Fx[];
@@ -293,6 +296,7 @@ export function createRun(type: string): Run {
     vineT: 0,
     gusts: [],
     channel: false,
+    chT: 0,
     prevHeld: false,
     aim: { x: 1, y: 0 },
     fx: [],
@@ -618,11 +622,6 @@ function firePulse(run: Run, id: SpecialId) {
       ring(run, 16, m.color, 0.3);
       break;
     }
-    case 'flash':
-      for (const e of enemiesIn(run, 80)) hurtEnemy(e, S(40));
-      for (const p of run.pickups) p.fly = true;
-      ring(run, 80, m.color, 0.5);
-      break;
     default:
       break;
   }
@@ -730,6 +729,16 @@ function channelStep(run: Run, dt: number) {
         run.hp = Math.min(run.maxHp, run.hp + dmg * 0.5);
       }
       break;
+    case 'radiance': {
+      // Daño progresivo: empieza flojo y llega al máximo tras RADIANCE_RAMP segundos pulsado
+      const ramp = Math.min(1, run.chT / RADIANCE_RAMP);
+      for (const e of enemiesIn(run, RADIANCE_R)) {
+        e.hp -= dps(12 + 44 * ramp);
+        e.flash = 0.08;
+      }
+      for (const p of run.pickups) if (dist(p.x, p.y, run.x, run.y) < RADIANCE_R) p.fly = true; // atrae el botín cercano
+      break;
+    }
     case 'shell':
       // Espinas: quien te toca mientras la coraza está activa sale herido.
       for (const e of enemiesIn(run, PLAYER_R + 6)) {
@@ -790,10 +799,14 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       firePulse(run, spc.id);
     }
   } else {
-    if (!run.channel && special && run.energy >= HOLD_MIN) run.channel = true;
+    if (!run.channel && special && run.energy >= HOLD_MIN) {
+      run.channel = true;
+      run.chT = 0;
+    }
     if (run.channel && (!special || run.energy <= 0)) run.channel = false;
     if (run.channel) {
       run.energy = Math.max(0, run.energy - spc.amount * dt);
+      run.chT += dt;
       channelStep(run, dt);
     }
   }

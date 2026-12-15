@@ -189,7 +189,7 @@ export function startChannel(kind: 'torrent' | 'whirl' | 'drain' | 'shell' | str
   const f = ctx.createBiquadFilter();
   const g = ctx.createGain();
   const [type, freq, vol]: [BiquadFilterType, number, number] =
-    kind === 'torrent' ? ['bandpass', 1800, 0.09] : kind === 'whirl' ? ['bandpass', 700, 0.1] : kind === 'drain' ? ['lowpass', 320, 0.12] : ['bandpass', 1100, 0.05];
+    kind === 'torrent' ? ['bandpass', 1800, 0.09] : kind === 'radiance' ? ['bandpass', 3200, 0.05] : kind === 'whirl' ? ['bandpass', 700, 0.1] : kind === 'drain' ? ['lowpass', 320, 0.12] : ['bandpass', 1100, 0.05];
   f.type = type;
   f.frequency.value = freq;
   g.gain.setValueAtTime(0.0001, t0);
@@ -197,16 +197,17 @@ export function startChannel(kind: 'torrent' | 'whirl' | 'drain' | 'shell' | str
   s.connect(f).connect(g).connect(master);
   s.start(t0);
   let lfo: OscillatorNode | undefined;
-  if (kind === 'whirl' || kind === 'drain') {
+  if (kind === 'whirl' || kind === 'drain' || kind === 'radiance') {
     // vaivén que recuerda al remolino / al zumbido
     lfo = ctx.createOscillator();
     const lg = ctx.createGain();
-    lfo.frequency.value = kind === 'whirl' ? 5 : 9;
+    lfo.frequency.value = kind === 'whirl' ? 5 : kind === 'radiance' ? 3 : 9;
     lg.gain.value = freq * 0.6;
     lfo.connect(lg).connect(f.frequency);
     lfo.start(t0);
   }
   if (kind === 'shell') tone(330, 0.18, 'triangle', 0.06, 440);
+  if (kind === 'radiance') [880, 1175, 1568].forEach((f, i) => tone(f, 0.25, 'sine', 0.04, undefined, i * 0.07));
   chan = { src: s, gain: g, lfo };
 }
 

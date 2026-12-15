@@ -32,6 +32,8 @@ import {
   BOSS_NAMES,
   AURA_R,
   GUST_HALF_W,
+  RADIANCE_R,
+  RADIANCE_RAMP,
   rewardOf,
   SLAM_R,
   STOMP_R,
@@ -608,6 +610,26 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
               const k = (i / 6 + run.t * 2) % 1; // puntos que viajan del enemigo hacia el Gotchi
               ctx.fillStyle = k > 0.5 ? '#ffffff' : col;
               ctx.fillRect(Math.round(sx(e.x) + (pcx - sx(e.x)) * k), Math.round(sy(e.y) + (pcy - sy(e.y)) * k), 2, 2);
+            }
+          }
+        } else if (id === 'radiance') {
+          // Halo de luz: el radio de daño es fijo; el brillo y los rayos crecen con el tiempo pulsado (= más daño)
+          const ramp = Math.min(1, run.chT / RADIANCE_RAMP);
+          const cy = pcy - 2;
+          ctx.globalAlpha = 0.1 + 0.2 * ramp;
+          ctx.fillStyle = '#fff2a8';
+          ctx.beginPath();
+          ctx.arc(pcx, cy, RADIANCE_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          circle(pcx, cy, RADIANCE_R * (0.97 + Math.sin(run.t * 9) * 0.02), '#fff2a8', 0.6 + 0.4 * ramp, ramp > 0.5 ? 2 : 1);
+          const rays = 8 + Math.round(ramp * 8);
+          for (let i = 0; i < rays; i++) {
+            const a = run.t * 1.6 + (i / rays) * Math.PI * 2;
+            const len = RADIANCE_R * (0.55 + 0.4 * ((i * 7) % 5) / 4);
+            for (let d = 12; d < len; d += 5) {
+              ctx.fillStyle = d % 10 === 2 ? '#ffffff' : '#ffe27a';
+              ctx.fillRect(Math.round(pcx + Math.cos(a) * d), Math.round(cy + Math.sin(a) * d), 2, 2);
             }
           }
         } else if (id === 'shell') {
