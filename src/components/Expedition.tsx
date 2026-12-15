@@ -607,6 +607,36 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
         }
       }
       for (const z of run.zones) {
+        if (z.kind === 'fire') {
+          // Charco de llamas: suelo quemado con lenguas de fuego que parpadean y se apagan al final
+          const k = z.t / z.life;
+          const zx = sx(z.x);
+          const zy = sy(z.y);
+          const fade = k > 0.75 ? (1 - k) / 0.25 : 1;
+          ctx.globalAlpha = 0.32 * fade;
+          ctx.fillStyle = '#7a1f0a';
+          ctx.beginPath();
+          ctx.arc(zx, zy, z.r, 0, Math.PI * 2);
+          ctx.fill();
+          circle(zx, zy, z.r, '#ff9a3c', 0.85 * fade, 2);
+          for (let i = 0; i < 22; i++) {
+            const u = (i * 0.618 + z.seed * 0.013) % 1;
+            const a = u * Math.PI * 2 * 3;
+            const rr = z.r * 0.92 * Math.sqrt((i * 0.37 + 0.08) % 1);
+            const h = 5 + Math.abs(Math.sin(z.t * 8 + i * 1.7)) * 9;
+            const fx = Math.round(zx + Math.cos(a) * rr);
+            const fy = Math.round(zy + Math.sin(a) * rr);
+            ctx.globalAlpha = 0.9 * fade;
+            ctx.fillStyle = '#e8481c';
+            ctx.fillRect(fx - 2, fy - h, 4, h);
+            ctx.fillStyle = '#ffb236';
+            ctx.fillRect(fx - 1, fy - h * 0.7, 2, h * 0.7);
+            ctx.fillStyle = '#fff3a0';
+            ctx.fillRect(fx, fy - h * 0.35, 1, h * 0.35);
+          }
+          ctx.globalAlpha = 1;
+          continue;
+        }
         // Terremoto: círculo de tierra que tiembla (el suelo vibra, salen grietas y polvo)
         const k = z.t / z.life;
         const zx = sx(z.x);

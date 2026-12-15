@@ -77,6 +77,10 @@ const VINE_HIT_CD = 0.6; // cada enemigo puede recibir un golpe de rama cada tan
 export const QUAKE_R = 90;
 export const QUAKE_TIME = 2;
 const QUAKE_TICK = 0.25;
+const FIRE_R = 74;
+const FIRE_TIME = 4;
+const FIRE_TICK = 0.25;
+const FIRE_HIT = 5; // 16 golpes en 4 s = 80 en total si el enemigo se queda dentro
 const QUAKE_HIT = 12; // daño por golpe (× multiplicador); 8 golpes en 2 s
 // Ventisca (hielo): ola ancha que avanza en línea recta, atraviesa a todos los enemigos y los congela.
 export const GUST_SPEED = 240;
@@ -134,7 +138,7 @@ const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, r
 export const TYPE_MODS: Record<string, TypeMods> = {
   fuego: {
     ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
-    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'explosión de fuego a tu alrededor' },
+    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que quema con el tiempo' },
   },
   agua: {
     ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorro de agua que atraviesa enemigos', pierce: 1, hp: 1.1, shot: 'jet', shotSpeed: 250,
@@ -219,6 +223,7 @@ export interface Zone {
   life: number;
   tick: number; // cuenta atrás hasta el siguiente golpe
   seed: number; // para dibujar las grietas siempre igual
+  kind: 'quake' | 'fire';
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -603,11 +608,9 @@ function firePulse(run: Run, id: SpecialId) {
   const S = (v: number) => v * damageMul(run);
   switch (id) {
     case 'nova':
-      for (const e of enemiesIn(run, 72)) {
-        hurtEnemy(e, S(45));
-        knock(run, e, 14);
-      }
-      ring(run, 72, m.color);
+      // Deja un charco de llamas en el suelo que quema con el tiempo (sin daño instantáneo)
+      run.zones.push({ x: run.x, y: run.y, r: FIRE_R, t: 0, life: FIRE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000), kind: 'fire' });
+      ring(run, FIRE_R, m.color, 0.5);
       break;
     case 'vines':
       run.vineT = VINE_TIME;
@@ -615,7 +618,7 @@ function firePulse(run: Run, id: SpecialId) {
       break;
     case 'quake':
       // La zona se queda en el suelo donde se lanzó (no sigue al Gotchi) y tiembla 2 s
-      run.zones.push({ x: run.x, y: run.y, r: QUAKE_R, t: 0, life: QUAKE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000) });
+      run.zones.push({ x: run.x, y: run.y, r: QUAKE_R, t: 0, life: QUAKE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000), kind: 'quake' });
       emit(run, 'slam');
       emit(run, 'rumble');
       break;
@@ -657,10 +660,11 @@ function zoneStep(run: Run, dt: number) {
     z.t += dt;
     z.tick -= dt;
     if (z.tick > 0) continue;
-    z.tick += QUAKE_TICK;
+    const fire = z.kind === 'fire';
+    z.tick += fire ? FIRE_TICK : QUAKE_TICK;
     for (const e of run.enemies) {
       if (e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + ENEMIES[e.kind].radius * 0.5) {
-        hurtEnemy(e, QUAKE_HIT * damageMul(run));
+        hurtEnemy(e, (fire ? FIRE_HIT : QUAKE_HIT) * damageMul(run));
         e.flash = 0.08;
       }
     }
