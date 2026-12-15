@@ -485,14 +485,25 @@ export function GotchiGame() {
           </div>
 
           <h3>Elegir Gotchi</h3>
-          <div className="picker">
-            {CREATURES.map((c) => (
-              <button key={c.id} className={`pick ${c.id === pet.speciesId ? 'on' : ''}`} onClick={() => setPending(c.id)} aria-label={`Nuevo ${c.name}`}>
-                <Sprite speciesId={c.id} className="pick-sprite" />
-                <span>{c.name}</span>
-              </button>
-            ))}
-          </div>
+          {(Object.keys(TYPES) as (keyof typeof TYPES)[]).map((tk) => {
+            const group = CREATURES.filter((c) => c.type === tk);
+            if (!group.length) return null;
+            return (
+              <section key={tk} className="pick-group" style={{ ['--tc' as string]: TYPE_MODS[tk]?.color }}>
+                <h4>
+                  {TYPES[tk].emoji} {TYPES[tk].label} <small>{TYPE_MODS[tk]?.role}</small>
+                </h4>
+                <div className="picker">
+                  {group.map((c) => (
+                    <button key={c.id} className={`pick ${c.id === pet.speciesId ? 'on' : ''}`} onClick={() => setPending(c.id)} aria-label={`Nuevo ${c.name}`}>
+                      <Sprite speciesId={c.id} className="pick-sprite" />
+                      <span>{c.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
 
           <h3>Reiniciar</h3>
           <button className="btn danger wide" onClick={() => setPending('random')}>
