@@ -33,6 +33,7 @@ import {
 } from '@/game/engine';
 import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
 import { loadRoster, loadWallet, saveRoster, saveWallet } from '@/game/storage';
+import { pull, push, type Snapshot } from '@/game/cloud';
 import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS, MAX_GOTCHIS, newEgg, newRoster, type Roster } from '@/game/roster';
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
@@ -60,6 +61,12 @@ export function GotchiGame() {
   const [eggPick, setEggPick] = useState(false); // eligiendo el tipo del huevo de 1000
 
   const rosterRef = useRef<Roster | null>(null);
+  // Sincronización en la nube: solo se suben cambios reales (acciones, compras, cambios de Gotchi)
+  const dirtyRef = useRef(false);
+  const syncedRef = useRef(false); // ya se ha hecho la primera sincronización con el servidor
+  const pushingRef = useRef(false);
+  const localSavedRef = useRef(0); // cuándo se guardó por última vez la partida local (0 = nada propio que valga)
+  const bornFreshRef = useRef(false); // este dispositivo no tenía partida: el Gotchi de estreno nunca debe pisar la nube
   const petRef = useRef<Pet | null>(null);
   const walletRef = useRef<Wallet>(wallet);
   const speedRef = useRef(1);
@@ -73,19 +80,21 @@ export function GotchiGame() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const commitRoster = useCallback((next: Roster) => {
+  /** `passive`: el cambio es solo el paso del tiempo (se guarda en local pero no hace falta subirlo). */
+  const commitRoster = useCallback((next: Roster, passive = false) => {
     rosterRef.current = next;
     setRoster(next);
     saveRoster(next);
+    if (!passive) dirtyRef.current = true;
   }, []);
 
   /** Guarda el estado del Gotchi activo (y con él, toda la plantilla). */
   const commit = useCallback(
-    (next: Pet) => {
+    (next: Pet, passive = false) => {
       petRef.current = next;
       setPet(next);
       const r = rosterRef.current ?? newRoster(next);
-      commitRoster({ ...r, slots: r.slots.map((s, i) => (i === r.active ? { kind: 'pet' as const, pet: next } : s)) });
+      commitRoster({ ...r, slots: r.slots.map((s, i) => (i === r.active ? { kind: 'pet' as const, pet: next } : s)) }, passive);
     },
     [commitRoster],
   );
@@ -94,6 +103,7 @@ export function GotchiGame() {
     walletRef.current = next;
     setWallet(next);
     saveWallet(next);
+    dirtyRef.current = true;
   }, []);
 
   const play = useCallback((kind: ActionKind, extra: Partial<StageAction> = {}) => {
@@ -107,6 +117,8 @@ export function GotchiGame() {
     lastRef.current = now;
     walletRef.current = loadWallet();
     setWallet(walletRef.current);
+    if (!saved) bornFreshRef.current = true;
+    localSavedRef.current = bornFreshRef.current ? 0 : (saved?.savedAt ?? 0);
     const first = saved?.roster.slots[saved.roster.active];
     if (saved && first?.kind === 'pet') {
       const elapsed = Math.min(now - saved.savedAt, OFFLINE_CAP_MS);
@@ -114,7 +126,7 @@ export function GotchiGame() {
       rosterRef.current = tick.roster;
       setRoster(tick.roster);
       const r = advance(first.pet, elapsed);
-      commit(r.pet);
+      commit(r.pet, true);
       if (tick.hatched.length) say('¡Ha eclosionado un huevo! Míralo en tus Gotchis.');
       else if (elapsed > 5 * 60_000) say(`Has estado fuera ${Math.round(elapsed / 60_000)} min. Mira cómo está.`);
     } else {
@@ -134,19 +146,91 @@ export function GotchiGame() {
       const real = Math.min(now - lastRef.current, OFFLINE_CAP_MS);
       lastRef.current = now;
       const r = advance(cur, real * speedRef.current);
-      if (r.pet !== cur) commit(r.pet);
+      if (r.pet !== cur) commit(r.pet, true);
       const first = r.events.find((e) => e !== 'call') ?? r.events[0];
       if (first) say(EVENT_TEXT[first]);
       // El resto de la plantilla (otros Gotchis y huevos) también avanza con el tiempo
       const ro = rosterRef.current;
       if (ro && ro.slots.length > 1) {
         const tick = advanceOthers(ro, real * speedRef.current);
-        if (tick.changed) commitRoster(tick.roster);
-        if (tick.hatched.length) say('🐣 ¡Ha eclosionado un huevo! Míralo en tus Gotchis.');
+        if (tick.changed) commitRoster(tick.roster, true);
+        if (tick.hatched.length) {
+          dirtyRef.current = true; // un huevo eclosionado sí es un cambio real
+          say('🐣 ¡Ha eclosionado un huevo! Míralo en tus Gotchis.');
+        }
       }
     }, 1000);
     return () => clearInterval(id);
   }, [commit, commitRoster, say]);
+
+  /** Sustituye la partida local por la del servidor (con el tiempo transcurrido desde que se subió). */
+  const adopt = useCallback(
+    (snap: Snapshot, savedAt: number) => {
+      const elapsed = Math.min(Date.now() - savedAt, OFFLINE_CAP_MS);
+      const tick = advanceOthers(snap.roster, elapsed);
+      rosterRef.current = tick.roster;
+      setRoster(tick.roster);
+      walletRef.current = snap.wallet;
+      setWallet(snap.wallet);
+      saveWallet(snap.wallet);
+      const a = tick.roster.slots[tick.roster.active];
+      if (a?.kind === 'pet') commit(advance(a.pet, elapsed).pet, true);
+      setAnim(null);
+      lastRef.current = Date.now();
+    },
+    [commit],
+  );
+
+  /** Sube los cambios pendientes. Si el servidor tiene algo más nuevo, se queda con eso. */
+  const flush = useCallback(
+    async (keepalive = false) => {
+      const ro = rosterRef.current;
+      if (!syncedRef.current || pushingRef.current || !dirtyRef.current || !ro) return;
+      pushingRef.current = true;
+      dirtyRef.current = false;
+      const res = await push({ roster: ro, wallet: walletRef.current }, keepalive);
+      pushingRef.current = false;
+      if (res.status === 'error') dirtyRef.current = true;
+      else if (res.status === 'conflict' && res.remote.data) {
+        adopt(res.remote.data, res.remote.updatedAt);
+        say('☁️ Progreso actualizado desde la nube.');
+      }
+    },
+    [adopt, say],
+  );
+
+  // Primera sincronización: gana lo más reciente (la nube o esta partida). Sin conexión se reintenta.
+  useEffect(() => {
+    let stop = false;
+    const first = async () => {
+      const remote = await pull();
+      if (stop || !remote || syncedRef.current) return;
+      if (remote.data && remote.updatedAt > localSavedRef.current + 2000) {
+        adopt(remote.data, remote.updatedAt);
+        say('☁️ Progreso cargado desde la nube.');
+      } else {
+        dirtyRef.current = true; // la partida local es la más reciente (o la nube está vacía): se sube
+      }
+      syncedRef.current = true;
+      void flush();
+    };
+    void first();
+    const id = setInterval(() => {
+      if (!syncedRef.current) void first();
+      else void flush();
+    }, 15_000);
+    const hide = () => {
+      if (document.visibilityState === 'hidden') void flush(true);
+    };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', hide);
+    return () => {
+      stop = true;
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', hide);
+    };
+  }, [adopt, flush, say]);
 
   const changeSpeed = (s: number) => {
     speedRef.current = s;

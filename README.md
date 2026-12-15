@@ -87,3 +87,13 @@ Cada Gotchi tiene su propia experiencia (si muere o lo cambias, el siguiente emp
 - Se cambia de Gotchi con un toque; **todos siguen viviendo** (hambre, cacas...) aunque no juegues con ellos, y los huevos incuban aunque cierres el juego.
 - **Huevo aleatorio: 500 monedas** (sale un Gotchi de cualquier tipo). **Huevo de un tipo: 1000 monedas** (eliges el tipo). Incuban 3 minutos.
 - El guardado local pasa a `gotchi:roster:v1`; la partida antigua de un solo Gotchi se migra sola.
+
+## Guardado en la nube
+
+El progreso (plantilla de Gotchis + cartera) se guarda en local **y** en un backend propio:
+
+- **Base de datos**: Neon Postgres, proyecto `gotchi-battle-monsters` (org Gadexia). Rama `main` = producción, rama `dev` = local y Preview. Tablas `players` y `saves` (un documento JSON por jugador con número de revisión).
+- **API** (Next.js route handlers, driver `@neondatabase/serverless`): `POST /api/player` crea un jugador anónimo y devuelve `playerId` + secreto (en la base solo queda el hash); `GET/PUT /api/save` leen y guardan con `Authorization: Bearer <playerId>.<secreto>`. El PUT usa revisiones: si otro dispositivo guardó antes, responde 409 con sus datos.
+- **Cliente** (`src/game/cloud.ts`): al abrir el juego gana lo más reciente (nube o local); después sube solo los **cambios reales** (acciones, compras, cambios de Gotchi) cada 15 s y al cerrar. El paso pasivo del tiempo no se sube: se recalcula con la hora. Sin conexión sigue funcionando en local y reintenta.
+- **Login (pendiente)**: hoy el jugador es anónimo y ligado al navegador. `players.user_id` ya existe para enlazarlo a una cuenta cuando haya login; hasta entonces no se puede retomar la partida desde otro dispositivo.
+- Variable de entorno: `DATABASE_URL` (en `.env.local` para desarrollo; en Vercel por entorno).
