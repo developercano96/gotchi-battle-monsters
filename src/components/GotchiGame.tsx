@@ -388,10 +388,10 @@ export function GotchiGame() {
           </p>
           <ul className="rules">
             <li>
-              ⚡ Gasta {EXPEDITION_ENERGY} de energía al salir (te quedan {Math.round(pet.energy)}).
+              ⚡ Gasta {EXPEDITION_ENERGY} de energía al salir (te quedarán {Math.max(0, Math.round(pet.energy) - EXPEDITION_ENERGY)}).
             </li>
             <li>
-              {type.emoji} Ataque de {type.label}: {TYPE_MODS[species.type]?.label ?? 'básico'}.
+              {type.emoji} {TYPE_MODS[species.type]?.role ?? 'Básico'}: {TYPE_MODS[species.type]?.label ?? 'ataque básico'}. Especial: {TYPE_MODS[species.type]?.special.name ?? '—'}.
             </li>
             <li>Si aguantas el minuto, te llevas todas las monedas; si te derrotan, la mitad.</li>
           </ul>

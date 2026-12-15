@@ -9,12 +9,17 @@ import { speciesOf } from '@/game/engine';
 import {
   BOSS_AT,
   createRun,
+  DRAIN_R,
   ENEMIES,
+  ENERGY_MAX,
+  HOLD_MIN,
   modsOf,
   PLAYER_R,
   rewardOf,
   RUN_SECONDS,
   stepRun,
+  TORRENT_LEN,
+  WHIRL_R,
   type EnemyKind,
   type Run,
 } from '@/game/expedition';
@@ -165,6 +170,9 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hpRef = useRef<HTMLDivElement>(null);
   const hpTextRef = useRef<HTMLSpanElement>(null);
+  const enRef = useRef<HTMLDivElement>(null);
+  const spBtnRef = useRef<HTMLButtonElement>(null);
+  const specialRef = useRef(false); // botón de especial pulsado
   const timeRef = useRef<HTMLSpanElement>(null);
   const coinRef = useRef<HTMLSpanElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
@@ -221,7 +229,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     };
     const onDown = (e: PointerEvent) => {
       if (pausedRef.current || joy.id !== -1) return;
-      if ((e.target as HTMLElement).closest('.exp-modal, .exp-quit')) return; // botones y ventanas: no mueven
+      if ((e.target as HTMLElement).closest('.exp-modal, .exp-quit, .exp-special')) return; // botones y ventanas: no mueven
       const r = wrap.getBoundingClientRect();
       if (e.clientX - r.left > r.width * 0.5) return;
       joy.id = e.pointerId;
@@ -256,6 +264,11 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     };
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      if (k === ' ' || k === 'e') {
+        e.preventDefault();
+        specialRef.current = e.type === 'keydown';
+        return;
+      }
       if (!['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) return;
       e.preventDefault();
       if (hintRef.current) hintRef.current.style.opacity = '0';
@@ -277,7 +290,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       void el.offsetWidth; // reinicia la animación
       el.classList.add('show');
     };
-    banner(`${species.name}: ${mods.label}`);
+    banner(`${species.name} · ${mods.role}`);
 
     const direction = () => {
       if (joy.id !== -1) return { x: joy.x, y: joy.y };
@@ -373,11 +386,102 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x, y - 1, 1, 3);
       }
+
+      // Efectos de los ataques especiales
+      const col = run.mods.color;
+      const circle = (cx: number, cy: number, r: number, color: string, alpha: number, thick = 1) => {
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = color;
+        const n = Math.max(12, Math.round(r * 2.4));
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), thick, thick);
+        }
+        ctx.globalAlpha = 1;
+      };
+      const pcx = sx(run.x);
+      const pcy = sy(run.y);
+      for (const f of run.fx) {
+        const k = f.t / f.life;
+        if (f.kind === 'ring') {
+          const r = f.r * (1 - Math.pow(1 - k, 3));
+          ctx.globalAlpha = 0.18 * (1 - k);
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          ctx.arc(sx(f.x), sy(f.y), r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          circle(sx(f.x), sy(f.y), r, f.color, 1 - k * 0.7, 2);
+        } else {
+          // Rayo en zigzag desde arriba
+          const bx = sx(f.x);
+          const by = sy(f.y);
+          ctx.globalAlpha = 1 - k;
+          let px = bx + 8;
+          for (let yy = by - 90; yy < by; yy += 6) {
+            const nx = yy + 6 >= by ? bx : bx + (Math.round(Math.sin(yy * 0.9 + f.x) * 7));
+            ctx.fillStyle = f.color;
+            ctx.fillRect(Math.min(px, nx) - 1, yy, Math.abs(nx - px) + 3, 6);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(Math.min(px, nx), yy, Math.abs(nx - px) + 1, 6);
+            px = nx;
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (run.channel) {
+        const id = run.mods.special.id;
+        const flick = Math.floor(run.t * 30) % 2;
+        if (id === 'torrent') {
+          const ox = pcx + run.aim.x * 6;
+          const oy = pcy - 4 + run.aim.y * 6;
+          for (let d = 0; d < TORRENT_LEN; d += 3) {
+            const w = 2 + ((d + flick * 3) % 6 === 0 ? 1 : 0);
+            ctx.fillStyle = d % 6 === 0 ? '#ffffff' : col;
+            ctx.fillRect(Math.round(ox + run.aim.x * d - w / 2), Math.round(oy + run.aim.y * d - w / 2), w, w);
+          }
+        } else if (id === 'whirl') {
+          for (let i = 0; i < 10; i++) {
+            const a = run.t * 9 + (i / 10) * Math.PI * 2;
+            const rr = WHIRL_R * (0.55 + 0.45 * ((i % 3) / 2));
+            ctx.fillStyle = i % 2 ? '#ffffff' : col;
+            ctx.fillRect(Math.round(pcx + Math.cos(a) * rr), Math.round(pcy - 2 + Math.sin(a) * rr * 0.8), 3, 2);
+          }
+          circle(pcx, pcy - 2, WHIRL_R, col, 0.35);
+        } else if (id === 'drain') {
+          const pulse = DRAIN_R * (0.94 + Math.sin(run.t * 10) * 0.04);
+          circle(pcx, pcy - 2, pulse, col, 0.75, 2);
+          for (const e of run.enemies) {
+            if (Math.hypot(e.x - run.x, e.y - run.y) > DRAIN_R + 10) continue;
+            for (let i = 1; i < 6; i++) {
+              const k = (i / 6 + run.t * 2) % 1; // puntos que viajan del enemigo hacia el Gotchi
+              ctx.fillStyle = k > 0.5 ? '#ffffff' : col;
+              ctx.fillRect(Math.round(sx(e.x) + (pcx - sx(e.x)) * k), Math.round(sy(e.y) + (pcy - sy(e.y)) * k), 2, 2);
+            }
+          }
+        } else if (id === 'shell') {
+          circle(pcx, pcy - 2, 15 + flick, '#ffffff', 0.9, 2);
+          circle(pcx, pcy - 2, 13 + flick, col, 0.8, 1);
+        }
+      }
     };
 
     // HUD (se escribe solo cuando cambia, sin pasar por React)
-    const hud = { hp: -1, time: -1, coins: -1 };
+    const hud = { hp: -1, time: -1, coins: -1, en: -1, ready: false, on: false };
     const updateHud = () => {
+      const en = Math.round(run.energy);
+      if (en !== hud.en) {
+        hud.en = en;
+        if (enRef.current) enRef.current.style.width = `${(run.energy / ENERGY_MAX) * 100}%`;
+      }
+      const sp = run.mods.special;
+      const ready = sp.mode === 'pulse' ? run.energy >= sp.amount : run.energy >= HOLD_MIN;
+      if (ready !== hud.ready || run.channel !== hud.on) {
+        hud.ready = ready;
+        hud.on = run.channel;
+        spBtnRef.current?.classList.toggle('ready', ready);
+        spBtnRef.current?.classList.toggle('on', run.channel);
+      }
       const hp = Math.ceil(run.hp);
       if (hp !== hud.hp) {
         hud.hp = hp;
@@ -403,7 +507,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!pausedRef.current) {
-        stepRun(run, dt, direction(), Math.hypot(vw, vh) / 2);
+        stepRun(run, dt, direction(), Math.hypot(vw, vh) / 2, specialRef.current);
         if (run.bossDone && !bossShown) {
           bossShown = true;
           banner('¡Ha llegado el jefe!');
@@ -453,9 +557,14 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       <canvas ref={canvasRef} className="exp-canvas" />
 
       <div className="exp-hud">
-        <div className="exp-hp" aria-label="Vida">
-          <i ref={hpRef} />
-          <span ref={hpTextRef}>100</span>
+        <div className="exp-bars">
+          <div className="exp-hp" aria-label="Vida">
+            <i ref={hpRef} />
+            <span ref={hpTextRef}>{Math.round(100 * mods.hp)}</span>
+          </div>
+          <div className="exp-en" aria-label="Energía">
+            <i ref={enRef} />
+          </div>
         </div>
         <span className="exp-time" ref={timeRef}>
           0:{RUN_SECONDS}
@@ -472,8 +581,28 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       <div className="exp-hint" ref={hintRef}>
         👆 Arrastra con el pulgar izquierdo para moverte.
         <br />
-        {species.name} ataca solo. Recoge monedas y aguanta {RUN_SECONDS} s (jefe a los {BOSS_AT} s).
+        {species.name} ataca solo. Aguanta {RUN_SECONDS} s (jefe a los {BOSS_AT} s).
+        <br />
+        {mods.special.mode === 'hold' ? 'Mantén' : 'Toca'} el botón de la derecha: {mods.special.info}.
       </div>
+      <button
+        ref={spBtnRef}
+        className={`exp-special ${mods.special.mode}`}
+        style={{ borderColor: mods.color }}
+        aria-label={`Ataque especial: ${mods.special.name}`}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          specialRef.current = true;
+          if (hintRef.current) hintRef.current.style.opacity = '0';
+        }}
+        onPointerUp={() => (specialRef.current = false)}
+        onPointerCancel={() => (specialRef.current = false)}
+        onLostPointerCapture={() => (specialRef.current = false)}
+      >
+        <span className="ico">{mods.special.icon}</span>
+        <span className="nm">{mods.special.name}</span>
+      </button>
       <div className="joy-base" ref={baseRef} />
       <div className="joy-knob" ref={knobRef} />
 

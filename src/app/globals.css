@@ -549,10 +549,70 @@ button:focus-visible {
   color: #fff;
   text-shadow: 0 1px 0 #1b1b2f, 0 0 3px #1b1b2f;
 }
-.exp-hp {
-  position: relative;
+.exp-bars {
   flex: 1;
   max-width: 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.exp-en {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: #1b1b2f;
+  border: 2px solid #1b1b2f;
+  overflow: hidden;
+}
+.exp-en i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 60%;
+  background: linear-gradient(#7fd0ff, #2f8cff);
+}
+.exp-special {
+  position: absolute;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 36px);
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: rgba(27, 27, 47, 0.78);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  opacity: 0.55;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.08s, opacity 0.15s, box-shadow 0.15s;
+}
+.exp-special .ico {
+  font-size: 1.7rem;
+  line-height: 1;
+}
+.exp-special .nm {
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-shadow: 0 1px 0 #1b1b2f;
+}
+.exp-special.ready {
+  opacity: 1;
+  box-shadow: 0 0 14px 2px rgba(255, 255, 255, 0.55);
+}
+.exp-special.on,
+.exp-special:active {
+  transform: scale(0.92);
+  opacity: 1;
+}
+.exp-special.on {
+  box-shadow: 0 0 20px 5px rgba(255, 255, 255, 0.85);
+}
+.exp-hp {
+  position: relative;
   height: 18px;
   border-radius: 9px;
   background: #1b1b2f;
@@ -617,7 +677,7 @@ button:focus-visible {
 .exp-hint {
   position: absolute;
   left: 16px;
-  right: 16px;
+  right: 116px;
   bottom: calc(env(safe-area-inset-bottom) + 28px);
   text-align: center;
   font-size: 0.85rem;

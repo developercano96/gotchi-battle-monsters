@@ -32,10 +32,33 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss: { hp: 320, speed: 17, damage: 20, radius: 21 },
 };
 
+// ───────────── Energía y ataque especial ─────────────
+
+export const ENERGY_MAX = 100;
+const ENERGY_START = 60;
+const ENERGY_REGEN = 6; // por segundo (no regenera mientras se mantiene un especial)
+const ENERGY_PER_KILL = 1.5;
+export const HOLD_MIN = 8; // energía mínima para empezar un especial "mantenido"
+export const TORRENT_LEN = 115;
+export const WHIRL_R = 44;
+export const DRAIN_R = 72;
+
+export type SpecialId = 'nova' | 'bloom' | 'quake' | 'storm' | 'blizzard' | 'flash' | 'torrent' | 'whirl' | 'drain' | 'shell';
+export interface SpecialDef {
+  id: SpecialId;
+  name: string;
+  icon: string;
+  /** 'pulse': un toque gasta `amount` de energía de golpe y es más fuerte. 'hold': se mantiene pulsado y gasta `amount` por segundo. */
+  mode: 'pulse' | 'hold';
+  amount: number;
+  info: string;
+}
+
 /** Ventajas de cada tipo de Gotchi en la expedición. */
 export interface TypeMods {
   color: string;
   label: string;
+  role: string; // tanque, cañón de cristal...
   dmg: number; // multiplicador de daño
   rate: number; // multiplicador de cadencia (>1 dispara más rápido)
   pierce: number; // enemigos extra que atraviesa cada disparo
@@ -45,19 +68,51 @@ export interface TypeMods {
   vamp: number; // vida recuperada por impacto
   magnet: number; // multiplicador del imán de monedas
   hp: number; // multiplicador de vida máxima
+  speed: number; // multiplicador de velocidad de movimiento
+  special: SpecialDef;
 }
-const base: Omit<TypeMods, 'color' | 'label'> = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1 };
+const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1, speed: 1 };
 export const TYPE_MODS: Record<string, TypeMods> = {
-  fuego: { ...base, color: '#ff7a2a', label: 'Bolas de fuego: más daño', dmg: 1.35 },
-  agua: { ...base, color: '#4aa8ff', label: 'Chorros que atraviesan enemigos', pierce: 1 },
-  planta: { ...base, color: '#5fd38d', label: 'Semillas y regenera vida', regen: 2.5 },
-  tierra: { ...base, color: '#b08a5a', label: 'Rocas lentas pero potentes', dmg: 1.5, rate: 0.8 },
-  aire: { ...base, color: '#cfe8ff', label: 'Ráfagas: dispara más rápido', rate: 1.4 },
-  rayo: { ...base, color: '#ffe040', label: 'Descargas dobles', multi: 2 },
-  hielo: { ...base, color: '#9adfff', label: 'Carámbanos que ralentizan', slow: 0.5 },
-  sombra: { ...base, color: '#a06af0', label: 'Orbes que roban vida', vamp: 1.5 },
-  luz: { ...base, color: '#fff2a8', label: 'Destellos y gran imán de monedas', magnet: 2.2 },
-  metal: { ...base, color: '#c8d0e0', label: 'Tornillos y más vida', hp: 1.45 },
+  fuego: {
+    ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
+    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'explosión de fuego a tu alrededor' },
+  },
+  agua: {
+    ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorros que atraviesan enemigos', pierce: 1, hp: 1.1,
+    special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'mantén pulsado: chorro continuo' },
+  },
+  planta: {
+    ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 2.5, hp: 1.2, dmg: 0.9,
+    special: { id: 'bloom', name: 'Floración', icon: '🌿', mode: 'pulse', amount: 55, info: 'cura el 30 % de tu vida y daña cerca' },
+  },
+  tierra: {
+    ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.8, hp: 1.3, speed: 0.9,
+    special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'sacude el suelo y aturde a los enemigos' },
+  },
+  aire: {
+    ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2,
+    special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'mantén pulsado: remolino que daña y empuja' },
+  },
+  rayo: {
+    ...base, color: '#ffe040', role: 'Cañón de cristal', label: 'Descargas dobles, frágil', multi: 2, dmg: 0.85, hp: 0.75,
+    special: { id: 'storm', name: 'Tormenta', icon: '⚡', mode: 'pulse', amount: 50, info: 'rayos sobre los 6 enemigos más cercanos' },
+  },
+  hielo: {
+    ...base, color: '#9adfff', role: 'Control', label: 'Carámbanos que ralentizan',  slow: 0.5,
+    special: { id: 'blizzard', name: 'Ventisca', icon: '❄️', mode: 'pulse', amount: 50, info: 'congela a los enemigos cercanos' },
+  },
+  sombra: {
+    ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85,
+    special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'mantén pulsado: absorbe vida de los enemigos' },
+  },
+  luz: {
+    ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2,
+    special: { id: 'flash', name: 'Destello', icon: '✨', mode: 'pulse', amount: 45, info: 'daña y atrae todo el botín del suelo' },
+  },
+  metal: {
+    ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.8,
+    special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'mantén pulsado: casi no recibes daño' },
+  },
 };
 export const modsOf = (type: string): TypeMods => TYPE_MODS[type] ?? TYPE_MODS.fuego;
 
@@ -70,7 +125,18 @@ export interface Enemy {
   maxHp: number;
   hitCd: number;
   slowT: number;
+  freeze: number; // congelado o aturdido: no se mueve ni ataca
   flash: number;
+}
+/** Efecto visual temporal de un especial (anillo expansivo o rayo). */
+export interface Fx {
+  kind: 'ring' | 'bolt';
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  life: number;
+  color: string;
 }
 export interface Shot {
   x: number;
@@ -104,6 +170,11 @@ export interface Run {
   maxHp: number;
   hurt: number;
   atkCd: number;
+  energy: number;
+  channel: boolean; // especial "mantenido" activo
+  prevHeld: boolean;
+  aim: { x: number; y: number }; // hacia dónde apunta el chorro
+  fx: Fx[];
   enemies: Enemy[];
   shots: Shot[];
   pickups: Pickup[];
@@ -130,6 +201,11 @@ export function createRun(type: string): Run {
     maxHp,
     hurt: 0,
     atkCd: 0.3,
+    energy: ENERGY_START,
+    channel: false,
+    prevHeld: false,
+    aim: { x: 1, y: 0 },
+    fx: [],
     enemies: [],
     shots: [],
     pickups: [],
@@ -169,8 +245,136 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     maxHp: hp,
     hitCd: 0,
     slowT: 0,
+    freeze: 0,
     flash: 0,
   });
+}
+
+// ───────────── Ataques especiales ─────────────
+
+const enemiesIn = (run: Run, r: number) => run.enemies.filter((e) => e.hp > 0 && dist(e.x, e.y, run.x, run.y) <= r + ENEMIES[e.kind].radius);
+const hurtEnemy = (e: Enemy, dmg: number) => {
+  e.hp -= dmg;
+  e.flash = 0.12;
+};
+const freezeFor = (e: Enemy, s: number) => (e.kind === 'boss' ? s * 0.35 : s); // el jefe aguanta mejor
+const knock = (run: Run, e: Enemy, k: number) => {
+  const d = dist(e.x, e.y, run.x, run.y) || 1;
+  e.x += ((e.x - run.x) / d) * k;
+  e.y += ((e.y - run.y) / d) * k;
+};
+const ring = (run: Run, r: number, color: string, life = 0.45) => run.fx.push({ kind: 'ring', x: run.x, y: run.y, r, t: 0, life, color });
+
+/** Especiales de "pulso": un golpe fuerte que gasta de golpe la energía. */
+function firePulse(run: Run, id: SpecialId) {
+  const m = run.mods;
+  const S = (v: number) => v * m.dmg;
+  switch (id) {
+    case 'nova':
+      for (const e of enemiesIn(run, 72)) {
+        hurtEnemy(e, S(45));
+        knock(run, e, 14);
+      }
+      ring(run, 72, m.color);
+      break;
+    case 'bloom':
+      run.hp = Math.min(run.maxHp, run.hp + run.maxHp * 0.3);
+      for (const e of enemiesIn(run, 60)) hurtEnemy(e, S(20));
+      ring(run, 60, m.color, 0.6);
+      break;
+    case 'quake':
+      for (const e of enemiesIn(run, 90)) {
+        hurtEnemy(e, S(40));
+        e.freeze = Math.max(e.freeze, freezeFor(e, 1.5));
+      }
+      ring(run, 90, m.color, 0.6);
+      break;
+    case 'storm': {
+      const targets = enemiesIn(run, 140)
+        .sort((a, b) => dist(a.x, a.y, run.x, run.y) - dist(b.x, b.y, run.x, run.y))
+        .slice(0, 6);
+      for (const e of targets) {
+        hurtEnemy(e, S(40));
+        run.fx.push({ kind: 'bolt', x: e.x, y: e.y, r: 0, t: 0, life: 0.3, color: m.color });
+      }
+      ring(run, 20, m.color, 0.25);
+      break;
+    }
+    case 'blizzard':
+      for (const e of enemiesIn(run, 100)) {
+        hurtEnemy(e, S(15));
+        e.freeze = Math.max(e.freeze, freezeFor(e, 2.5));
+      }
+      ring(run, 100, m.color, 0.6);
+      break;
+    case 'flash':
+      for (const e of enemiesIn(run, 80)) hurtEnemy(e, S(40));
+      for (const p of run.pickups) p.fly = true;
+      ring(run, 80, m.color, 0.5);
+      break;
+    default:
+      break;
+  }
+}
+
+/** Especiales "mantenidos": efecto continuo mientras haya energía y el botón siga pulsado. */
+function channelStep(run: Run, dt: number) {
+  const m = run.mods;
+  const dps = (v: number) => v * m.dmg * dt;
+  switch (m.special.id) {
+    case 'torrent': {
+      let best: Enemy | null = null;
+      let bd = 140;
+      for (const e of run.enemies) {
+        const d = dist(e.x, e.y, run.x, run.y);
+        if (e.hp > 0 && d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      if (best) {
+        const d = bd || 1;
+        run.aim = { x: (best.x - run.x) / d, y: (best.y - run.y) / d };
+      } else run.aim = { x: run.faceLeft ? -1 : 1, y: 0 };
+      for (const e of run.enemies) {
+        if (e.hp <= 0) continue;
+        const rx = e.x - run.x;
+        const ry = e.y - run.y;
+        const along = rx * run.aim.x + ry * run.aim.y;
+        const across = Math.abs(rx * run.aim.y - ry * run.aim.x);
+        if (along > -4 && along < TORRENT_LEN + ENEMIES[e.kind].radius && across < ENEMIES[e.kind].radius + 6) {
+          e.hp -= dps(58);
+          e.flash = 0.08;
+          if (m.slow) e.slowT = 0.5;
+        }
+      }
+      break;
+    }
+    case 'whirl':
+      for (const e of enemiesIn(run, WHIRL_R)) {
+        e.hp -= dps(45);
+        e.flash = 0.08;
+        knock(run, e, 70 * dt);
+      }
+      break;
+    case 'drain':
+      for (const e of enemiesIn(run, DRAIN_R)) {
+        const dmg = dps(32);
+        e.hp -= dmg;
+        e.flash = 0.08;
+        run.hp = Math.min(run.maxHp, run.hp + dmg * 0.5);
+      }
+      break;
+    case 'shell':
+      // Espinas: quien te toca mientras la coraza está activa sale herido.
+      for (const e of enemiesIn(run, PLAYER_R + 6)) {
+        e.hp -= dps(45);
+        e.flash = 0.08;
+      }
+      break;
+    default:
+      break;
+  }
 }
 
 function drop(run: Run, e: Enemy) {
@@ -190,18 +394,41 @@ function drop(run: Run, e: Enemy) {
 }
 
 /** Avanza la partida `dt` segundos. `dir` es el vector del joystick (módulo 0..1). `viewR` = radio visible. */
-export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, viewR: number) {
+export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, viewR: number, special = false) {
   if (run.phase !== 'playing') return;
   const m = run.mods;
+  const spc = m.special;
   run.t += dt;
+
+  // Energía y ataque especial: de pulso (un toque, más fuerte) o mantenido (gasta mientras se pulsa)
+  const pressed = special && !run.prevHeld;
+  run.prevHeld = special;
+  if (spc.mode === 'pulse') {
+    if (pressed && run.energy >= spc.amount) {
+      run.energy -= spc.amount;
+      firePulse(run, spc.id);
+    }
+  } else {
+    if (!run.channel && special && run.energy >= HOLD_MIN) run.channel = true;
+    if (run.channel && (!special || run.energy <= 0)) run.channel = false;
+    if (run.channel) {
+      run.energy = Math.max(0, run.energy - spc.amount * dt);
+      channelStep(run, dt);
+    }
+  }
+  if (!run.channel) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
+  for (const f of run.fx) f.t += dt;
+  run.fx = run.fx.filter((f) => f.t < f.life);
+  const shield = run.channel && spc.id === 'shell';
 
   // Movimiento del jugador
   const len = Math.hypot(dir.x, dir.y);
   run.moving = len > 0.08;
   if (run.moving) {
     const k = Math.min(1, len) / len;
-    run.x += dir.x * k * PLAYER_SPEED * dt;
-    run.y += dir.y * k * PLAYER_SPEED * dt;
+    const speed = PLAYER_SPEED * m.speed * (run.channel && spc.id === 'whirl' ? 1.4 : shield ? 0.85 : 1);
+    run.x += dir.x * k * speed * dt;
+    run.y += dir.y * k * speed * dt;
     run.walk += dt * 10;
     if (Math.abs(dir.x) > 0.15) run.faceLeft = dir.x < 0;
   }
@@ -273,15 +500,16 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     e.flash = Math.max(0, e.flash - dt);
     e.hitCd = Math.max(0, e.hitCd - dt);
     e.slowT = Math.max(0, e.slowT - dt);
+    e.freeze = Math.max(0, e.freeze - dt);
     const d = dist(e.x, e.y, run.x, run.y) || 1;
-    const sp = def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
+    const sp = e.freeze > 0 ? 0 : def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
     if (d > def.radius * 0.6) {
       e.x += ((run.x - e.x) / d) * sp * dt;
       e.y += ((run.y - e.y) / d) * sp * dt;
     }
-    if (d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
-      run.hp -= def.damage;
-      run.hurt = 0.55;
+    if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
+      run.hp -= def.damage * (shield ? 0.15 : 1);
+      run.hurt = shield ? 0.25 : 0.55;
       e.hitCd = 0.9;
       // pequeño empujón hacia fuera
       e.x -= ((run.x - e.x) / d) * 7;
@@ -306,6 +534,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   const dead = run.enemies.filter((e) => e.hp <= 0);
   for (const e of dead) {
     run.kills++;
+    run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_PER_KILL);
     drop(run, e);
   }
   if (dead.length) run.enemies = run.enemies.filter((e) => e.hp > 0);
