@@ -572,19 +572,19 @@ export function GotchiGame() {
         <Sheet title="¿Qué le das de comer?" onClose={() => setModal(null)}>
           <p className="wallet-line">Tienes <Coin /> {wallet.coins}. La comida se paga al dársela.</p>
           <h3>Comidas</h3>
-          <div className="items">
+          <div className="food-list">
             {FOODS.filter((f) => f.kind === 'meal').map((f) => (
               <FoodCard key={f.id} food={f} coins={wallet.coins} onPick={doFeed} />
             ))}
           </div>
           <h3>Golosinas</h3>
-          <div className="items">
+          <div className="food-list">
             {FOODS.filter((f) => f.kind === 'snack').map((f) => (
               <FoodCard key={f.id} food={f} coins={wallet.coins} onPick={doFeed} />
             ))}
           </div>
           <h3>Bebidas</h3>
-          <div className="items">
+          <div className="food-list">
             {FOODS.filter((f) => f.kind === 'drink').map((f) => (
               <FoodCard key={f.id} food={f} coins={wallet.coins} onPick={doFeed} />
             ))}
@@ -892,18 +892,21 @@ function toyEffect(t: ToyItem) {
 
 function FoodCard({ food, coins, onPick }: { food: FoodItem; coins: number; onPick: (f: FoodItem) => void }) {
   return (
-    <button className={`item ${food.price > coins ? 'short' : ''}`} onClick={() => onPick(food)}>
-      <ItemIcon id={food.id} className="item-icon" />
-      <span className="item-name">{food.name}</span>
-      <span className="item-fx">
-        {food.hunger > 0 ? `🍖 +${food.hunger} ` : ''}{food.energy ? `⚡ +${food.energy} ` : ''}😊 +{food.happiness}
-        {food.weight >= 3 ? ' ⚖️' : ''}
+    <button className={`food-row ${food.price > coins ? 'short' : ''}`} onClick={() => onPick(food)}>
+      <ItemIcon id={food.id} className="food-icon" />
+      <span className="food-main">
+        <span className="item-name">{food.name}</span>
+        <span className="food-fx">
+          {food.hunger > 0 && <span>🍖 +{food.hunger}</span>}
+          {food.energy ? <span>⚡ +{food.energy}</span> : null}
+          <span>😊 +{food.happiness}</span>
+          {food.weight >= 3 && <span title="Engorda">⚖️</span>}
+        </span>
       </span>
       <span className="price">{food.price === 0 ? 'Gratis' : <><Coin /> {food.price}</>}</span>
     </button>
   );
 }
-
 function ActionBtn({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
     <button className="act" onClick={onClick}>

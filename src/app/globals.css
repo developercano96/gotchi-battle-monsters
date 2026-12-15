@@ -836,3 +836,14 @@ button.slot { cursor: pointer; }
 /* Botón de Google */
 .btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; font-weight: 600; border: 1px solid #dadce0; }
 .btn.google:disabled { opacity: 0.7; }
+
+/* Menú de comida: lista compacta, una fila por alimento */
+.food-list { display: grid; gap: 6px; }
+.food-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 12px; background: var(--panel-2); border-radius: 12px; border-bottom: 3px solid #1a1740; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.food-row:active { transform: translateY(2px); border-bottom-width: 1px; }
+.food-row.short { opacity: 0.55; }
+.food-icon { width: 36px; height: 36px; flex: none; image-rendering: pixelated; }
+.food-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.food-fx { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.72rem; color: var(--muted); }
+.food-row .price { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.sheet .food-list + h3, .sheet h3 + .food-list { margin-top: 0; }
