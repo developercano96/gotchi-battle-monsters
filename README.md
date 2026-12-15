@@ -40,6 +40,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 ## Expedición (minijuego)
 - Arena 2D infinita vista desde arriba. Joystick flotante con el pulgar en la mitad izquierda (en escritorio, WASD o flechas). El Gotchi ataca solo al enemigo más cercano.
 - **Sin tiempo límite: 3 oleadas con su jefe** (`WAVES` en `src/game/expedition.ts`: 45, 70 y 100 monstruos, cada vez más vida, daño y ritmo de aparición). Al caer el jefe empieza la siguiente; al caer el tercero se gana (unos 4-5 min).
+- **Ataque básico de agua**: chorro de gotas que atraviesa enemigos. **De rayo**: rayos quebrados muy rápidos, de dos en dos.
 - **Ataque básico de tierra**: piedras grandes y lentas que ruedan y atraviesan hasta 3 enemigos.
 - **Sonido** (`src/game/sound.ts`): todo sintetizado con Web Audio, sin archivos. Efectos de disparo, golpe, muerte, monedas, objetos, daño, especiales (los de pulso suenan una vez; los mantenidos suenan mientras los pulsas), avisos y embestidas, proyectiles, aplastones, jefes y fanfarrias de victoria/derrota, más una música de fondo que se acelera con los jefes. El motor solo emite nombres de evento (`Run.ev`) y el componente los reproduce. Botón 🔊/🔇 en la partida (se recuerda en `gotchi:sound:v1`). Pendiente: sonido en el resto del tamagotchi.
 - **Enemigos con comportamiento** (`enemyMove` en `src/game/expedition.ts`, máquina de estados sencilla): los slimes avanzan a saltitos; los murciélagos se acercan, se quedan quietos y temblando, fijan la dirección (se ve una línea roja de puntos) y embisten rápido, luego descansan.

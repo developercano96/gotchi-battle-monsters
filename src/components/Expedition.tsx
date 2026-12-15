@@ -471,6 +471,60 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       for (const s of run.shots) {
         const x = sx(s.x);
         const y = sy(s.y);
+        if (s.kind === 'jet' || s.kind === 'zap') {
+          const sp = Math.hypot(s.vx, s.vy) || 1;
+          const ux = s.vx / sp;
+          const uy = s.vy / sp;
+          const px = -uy;
+          const py = ux;
+          if (s.kind === 'jet') {
+            // Chorro: hilera de gotas que se estrecha hacia atrás, con cabeza clara
+            for (let d = 0; d < 34; d += 2) {
+              const w = d < 6 ? 3 : d < 20 ? 2 : 1;
+              const wob = Math.sin(d * 0.6 + run.t * 30) * 1.2;
+              ctx.globalAlpha = 1 - d / 40;
+              ctx.fillStyle = d < 6 ? '#e8f6ff' : d % 4 ? '#4aa8ff' : '#8fd0ff';
+              ctx.fillRect(Math.round(x - ux * d + px * wob - w / 2), Math.round(y - uy * d + py * wob - w / 2), w, w);
+            }
+            ctx.globalAlpha = 1;
+          } else {
+            // Rayo: línea quebrada amarilla con núcleo blanco que parpadea
+            const seg = 6;
+            let ax = x;
+            let ay = y;
+            for (let i = 1; i <= seg; i++) {
+              const d = i * 6;
+              const j = (Math.sin(i * 12.9 + s.x * 0.31 + run.t * 40) * 4.6) | 0;
+              const bx = x - ux * d + px * j;
+              const by = y - uy * d + py * j;
+              const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+              for (let k = 0; k <= n; k += 1) {
+                const qx = Math.round(ax + ((bx - ax) * k) / n);
+                const qy = Math.round(ay + ((by - ay) * k) / n);
+                ctx.fillStyle = '#ffe040';
+                ctx.fillRect(qx - 1, qy - 1, 3, 3);
+              }
+              ax = bx;
+              ay = by;
+            }
+            ax = x;
+            ay = y;
+            for (let i = 1; i <= seg; i++) {
+              const d = i * 6;
+              const j = (Math.sin(i * 12.9 + s.x * 0.31 + run.t * 40) * 4.6) | 0;
+              const bx = x - ux * d + px * j;
+              const by = y - uy * d + py * j;
+              const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+              for (let k = 0; k <= n; k += 1) {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(Math.round(ax + ((bx - ax) * k) / n), Math.round(ay + ((by - ay) * k) / n), 1, 1);
+              }
+              ax = bx;
+              ay = by;
+            }
+          }
+          continue;
+        }
         if (s.kind === 'rock') {
           // Piedra grande que rueda: cuerpo irregular, sombra en el suelo y motas que giran con ella
           ctx.globalAlpha = 0.3;

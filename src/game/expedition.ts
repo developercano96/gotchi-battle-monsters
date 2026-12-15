@@ -126,7 +126,7 @@ export interface TypeMods {
   magnet: number; // multiplicador del imán de monedas
   hp: number; // multiplicador de vida máxima
   speed: number; // multiplicador de velocidad de movimiento
-  shot: 'bolt' | 'rock'; // aspecto y tamaño del disparo básico
+  shot: 'bolt' | 'rock' | 'jet' | 'zap'; // aspecto y tamaño del disparo básico
   shotSpeed: number; // velocidad del disparo básico
   special: SpecialDef;
 }
@@ -137,7 +137,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'explosión de fuego a tu alrededor' },
   },
   agua: {
-    ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorros que atraviesan enemigos', pierce: 1, hp: 1.1,
+    ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorro de agua que atraviesa enemigos', pierce: 1, hp: 1.1, shot: 'jet', shotSpeed: 250,
     special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'chorro continuo' },
   },
   planta: {
@@ -153,7 +153,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'remolino que daña y empuja' },
   },
   rayo: {
-    ...base, color: '#ffe040', role: 'Cañón de cristal', label: 'Descargas dobles, frágil', multi: 2, dmg: 0.85, hp: 0.75,
+    ...base, color: '#ffe040', role: 'Cañón de cristal', label: 'Rayos dobles muy rápidos, frágil', multi: 2, dmg: 0.85, hp: 0.75, shot: 'zap', shotSpeed: 420,
     special: { id: 'storm', name: 'Tormenta', icon: '⚡', mode: 'pulse', amount: 50, info: 'rayos sobre los 6 enemigos más cercanos' },
   },
   hielo: {
@@ -239,7 +239,7 @@ export interface Shot {
   dmg: number;
   pierce: number;
   hit: number[];
-  kind: 'bolt' | 'rock'; // proyectil normal o piedra rodante (tierra)
+  kind: 'bolt' | 'rock' | 'jet' | 'zap'; // proyectil normal o piedra rodante (tierra)
   r: number; // radio de impacto
   rot: number; // ángulo de giro (las piedras ruedan)
 }
@@ -913,7 +913,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
           pierce: m.pierce,
           hit: [],
           kind: m.shot,
-          r: m.shot === 'rock' ? 8 : 3,
+          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : 3,
           rot: 0,
         });
       }
