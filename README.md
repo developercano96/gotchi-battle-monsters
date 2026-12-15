@@ -46,7 +46,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 - Cuesta 20 de energía al salir. Si superas las 3 oleadas te llevas todas las monedas (~100); si te derrotan o abandonas, la mitad.
 - Cada tipo de Gotchi tiene un **rol** y ataca distinto (`TYPE_MODS` en `src/game/expedition.ts`): tanques (metal, tierra, planta: más vida y menos daño), cañones de cristal (fuego, rayo, sombra: mucho daño y poca vida), veloz (aire), control (hielo), apoyo (luz) y equilibrado (agua).
 - **Barra de energía y ataque especial** (botón redondo a la derecha, o Espacio/E en escritorio). La energía se recarga sola y con cada enemigo derrotado. Dos modos:
-  - *Pulso* (toque, gasta de golpe, más fuerte): fuego Nova ígnea, planta Floración, tierra Terremoto, rayo Tormenta, hielo Ventisca, luz Destello.
+  - *Pulso* (toque, gasta de golpe, más fuerte): fuego Nova ígnea, planta Látigo cepa (3 ramas giran 5 s alrededor del Gotchi y golpean a lo que tocan), tierra Terremoto, rayo Tormenta, hielo Ventisca, luz Destello.
   - *Mantenido* (gasta por segundo mientras lo pulsas): agua Torrente, aire Torbellino, sombra Drenaje, metal Coraza.
 - Lógica pura en `src/game/expedition.ts`; dibujo, entrada y HUD en `src/components/Expedition.tsx`; arte de enemigos y botín en `src/sprites/items.js`.
 

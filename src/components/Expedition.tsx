@@ -20,6 +20,9 @@ import {
   stepRun,
   TORRENT_LEN,
   TOTAL_WAVES,
+  VINE_COUNT,
+  VINE_LEN,
+  vinePoint,
   WAVES,
   WHIRL_R,
   type EnemyKind,
@@ -451,6 +454,24 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             px = nx;
           }
           ctx.globalAlpha = 1;
+        }
+      }
+      if (run.vineT > 0 && (run.vineT > 0.9 || Math.floor(run.t * 14) % 2 === 0)) {
+        // Látigo cepa: ramas que giran alrededor del Gotchi, con hojas a medio camino y en la punta
+        for (let k = 0; k < VINE_COUNT; k++) {
+          const width = (s: number) => (s < VINE_LEN * 0.35 ? 5 : s < VINE_LEN * 0.7 ? 4 : 3);
+          const at = (s: number, w: number, color: string) => {
+            const p = vinePoint(run.t, k, s);
+            ctx.fillStyle = color;
+            ctx.fillRect(Math.round(pcx + p.x - w / 2), Math.round(pcy - 2 + p.y - w / 2), w, w);
+          };
+          for (let s = 0; s <= VINE_LEN; s += 2) at(s, width(s) + 2, '#1b4d2a'); // borde oscuro
+          for (let s = 0; s <= VINE_LEN; s += 2) at(s, width(s), Math.floor(s / 6) % 2 ? '#7be08f' : '#3fae5a');
+          for (const s of [VINE_LEN * 0.5, VINE_LEN]) {
+            at(s, 8, '#1b4d2a'); // hoja
+            at(s, 6, '#9bf0a8');
+            at(s, 2, '#3fae5a');
+          }
         }
       }
       if (run.channel) {

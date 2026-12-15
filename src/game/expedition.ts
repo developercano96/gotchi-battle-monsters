@@ -64,7 +64,21 @@ export const TORRENT_LEN = 115;
 export const WHIRL_R = 44;
 export const DRAIN_R = 72;
 
-export type SpecialId = 'nova' | 'bloom' | 'quake' | 'storm' | 'blizzard' | 'flash' | 'torrent' | 'whirl' | 'drain' | 'shell';
+// Látigo cepa (planta): ramas que giran alrededor del Gotchi durante unos segundos.
+export const VINE_COUNT = 3;
+export const VINE_LEN = 54;
+export const VINE_TIME = 5;
+const VINE_SPIN = 5.5; // rad/s
+const VINE_HIT = 15; // daño por golpe (× multiplicador)
+const VINE_HIT_CD = 0.4; // cada enemigo puede recibir un golpe de rama cada tanto
+/** Posición (relativa al Gotchi) del punto a distancia `s` del arranque de la rama `k`: se curva hacia atrás como un látigo. */
+export function vinePoint(t: number, k: number, s: number) {
+  const a = t * VINE_SPIN + (k * Math.PI * 2) / VINE_COUNT - s * 0.006;
+  const r = 9 + s;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+}
+
+export type SpecialId = 'nova' | 'vines' | 'quake' | 'storm' | 'blizzard' | 'flash' | 'torrent' | 'whirl' | 'drain' | 'shell';
 export interface SpecialDef {
   id: SpecialId;
   name: string;
@@ -104,7 +118,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
   },
   planta: {
     ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
-    special: { id: 'bloom', name: 'Floración', icon: '🌿', mode: 'pulse', amount: 55, info: 'cura el 30 % de tu vida y daña cerca' },
+    special: { id: 'vines', name: 'Látigo cepa', icon: '🌿', mode: 'pulse', amount: 45, info: 'ramas que giran a tu alrededor y golpean' },
   },
   tierra: {
     ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95,
@@ -149,6 +163,7 @@ export interface Enemy {
   freeze: number; // congelado o aturdido: no se mueve ni ataca
   flash: number;
   variant: number; // jefes: 1..3 según la oleada (0 en el resto)
+  vineCd: number; // espera hasta poder recibir otro golpe de rama
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -199,6 +214,7 @@ export interface Run {
   power: number; // objetos de poder recogidos
   itemCd: number;
   energy: number;
+  vineT: number; // segundos que le quedan a las ramas del látigo cepa
   channel: boolean; // especial "mantenido" activo
   prevHeld: boolean;
   aim: { x: number; y: number }; // hacia dónde apunta el chorro
@@ -235,6 +251,7 @@ export function createRun(type: string): Run {
     power: 0,
     itemCd: 4,
     energy: ENERGY_START,
+    vineT: 0,
     channel: false,
     prevHeld: false,
     aim: { x: 1, y: 0 },
@@ -286,6 +303,7 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     freeze: 0,
     flash: 0,
     variant: kind === 'boss' ? Math.min(run.wave, TOTAL_WAVES) : 0,
+    vineCd: 0,
   });
 }
 
@@ -316,10 +334,9 @@ function firePulse(run: Run, id: SpecialId) {
       }
       ring(run, 72, m.color);
       break;
-    case 'bloom':
-      run.hp = Math.min(run.maxHp, run.hp + run.maxHp * 0.3);
-      for (const e of enemiesIn(run, 60)) hurtEnemy(e, S(20));
-      ring(run, 60, m.color, 0.6);
+    case 'vines':
+      run.vineT = VINE_TIME;
+      ring(run, 26, m.color, 0.35);
       break;
     case 'quake':
       for (const e of enemiesIn(run, 90)) {
@@ -353,6 +370,36 @@ function firePulse(run: Run, id: SpecialId) {
       break;
     default:
       break;
+  }
+}
+
+/** Ramas del látigo cepa: golpean a los enemigos que tocan mientras giran. */
+function vineStep(run: Run, dt: number) {
+  if (run.vineT <= 0) return;
+  run.vineT = Math.max(0, run.vineT - dt);
+  const hit = VINE_HIT * damageMul(run);
+  for (const e of run.enemies) {
+    e.vineCd = Math.max(0, e.vineCd - dt);
+    if (e.hp <= 0 || e.vineCd > 0) continue;
+    const reach = ENEMIES[e.kind].radius + 4;
+    const rx = e.x - run.x;
+    const ry = e.y - run.y;
+    if (Math.hypot(rx, ry) > VINE_LEN + 9 + reach) continue; // lejos: ni se comprueba
+    let touched = false;
+    for (let k = 0; k < VINE_COUNT && !touched; k++) {
+      for (let s = 0; s <= VINE_LEN; s += 7) {
+        const p = vinePoint(run.t, k, s);
+        if (Math.hypot(rx - p.x, ry - p.y) <= reach) {
+          touched = true;
+          break;
+        }
+      }
+    }
+    if (touched) {
+      hurtEnemy(e, hit);
+      e.vineCd = VINE_HIT_CD;
+      knock(run, e, 5);
+    }
   }
 }
 
@@ -471,6 +518,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       channelStep(run, dt);
     }
   }
+  vineStep(run, dt);
   if (!run.channel) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
   for (const f of run.fx) f.t += dt;
   run.fx = run.fx.filter((f) => f.t < f.life);
