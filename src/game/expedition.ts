@@ -231,9 +231,11 @@ export interface Zone {
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
-  kind: 'ring' | 'bolt';
+  kind: 'ring' | 'bolt' | 'beam';
   x: number;
   y: number;
+  x2?: number; // extremo del haz (solo 'beam')
+  y2?: number;
   r: number;
   t: number;
   life: number;
@@ -928,6 +930,16 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       .slice(0, m.multi);
     if (targets.length) {
       for (const { e } of targets) {
+        if (m.shot === 'zap') {
+          // El rayo no viaja: golpea al instante al objetivo y deja un haz visible un momento
+          e.hp -= BASE_DAMAGE * damageMul(run);
+          e.flash = 0.12;
+          emit(run, 'hit');
+          if (m.slow) e.slowT = 1.6;
+          if (m.vamp) run.hp = Math.min(run.maxHp, run.hp + m.vamp);
+          run.fx.push({ kind: 'beam', x: run.x, y: run.y - 6, x2: e.x, y2: e.y - 4, r: 0, t: 0, life: 0.16, color: m.color });
+          continue;
+        }
         const d = dist(e.x, e.y, run.x, run.y) || 1;
         run.shots.push({
           x: run.x,
@@ -939,7 +951,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
           pierce: m.pierce,
           hit: [],
           kind: m.shot,
-          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : m.shot === 'flame' ? 5 : m.shot === 'orb' ? 4 : 3,
+          r: m.shot === 'rock' ? 8 : m.shot === 'jet' ? 4 : m.shot === 'flame' ? 4 : m.shot === 'orb' ? 4 : 3,
           rot: 0,
         });
       }

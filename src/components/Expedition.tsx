@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
-import { drawShot } from '@/game/shotArt';
+import { drawBeam, drawShot } from '@/game/shotArt';
 import {
   initAudio,
   isMuted,
@@ -510,6 +510,8 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           ctx.fill();
           ctx.globalAlpha = 1;
           circle(sx(f.x), sy(f.y), r, f.color, 1 - k * 0.7, 2);
+        } else if (f.kind === 'beam' && f.x2 !== undefined && f.y2 !== undefined) {
+          drawBeam(ctx, sx(f.x), sy(f.y), sx(f.x2), sy(f.y2), run.t, f.x2, k);
         } else {
           // Rayo en zigzag desde arriba
           const bx = sx(f.x);

@@ -71,9 +71,14 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
         dot(c, x - ux * d + px * wob - w / 2, y - uy * d + py * wob - w / 2, d < 6 ? '#e8f6ff' : d % 4 ? '#4aa8ff' : '#8fd0ff', w);
       }
       c.globalAlpha = 1;
-      ell(c, x, y, ux, uy, 4, 3, '#4aa8ff');
-      ell(c, x + ux, y + uy, ux, uy, 3, 2, '#bfe6ff');
-      dot(c, x - 1, y - 2, '#ffffff', 2, 1);
+      // La cabeza se estira y se achata rápido, como una gota de agua que tiembla al avanzar
+      const vib = Math.sin(t * 46 + seed);
+      const vib2 = Math.sin(t * 31 + seed * 1.7);
+      const hx = x + px * vib2 * 0.9;
+      const hy = y + py * vib2 * 0.9;
+      ell(c, hx, hy, ux, uy, 4.2 + vib * 1.1, 3.1 - vib * 0.9, '#4aa8ff');
+      ell(c, hx + ux, hy + uy, ux, uy, 3.1 + vib * 0.8, 2.1 - vib * 0.6, '#bfe6ff');
+      dot(c, hx - 1 + vib * 0.8, hy - 2 + vib2 * 0.6, '#ffffff', 2, 1);
       for (let i = 0; i < 3; i++) {
         // gotitas sueltas a los lados
         const d = 8 + ((t * 50 + i * 11 + seed) % 18);
@@ -109,37 +114,44 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       return;
     }
     case 'rock': {
-      // Piedra grande que rueda: cuerpo irregular, sombra en el suelo, motas que giran con ella y polvo
+      // Piedra gris que rueda hacia delante: las motas recorren su cara visible en la dirección del avance,
+      // desaparecen por detrás y vuelven a salir por el otro lado, como en una bola que rueda
       c.globalAlpha = 0.3;
       dot(c, x - 6, y + 6, '#000', 12, 3);
       c.globalAlpha = 1;
-      for (let yy = -7; yy <= 7; yy++) {
-        const w = Math.floor(Math.sqrt(64 - yy * yy) * (1 + 0.1 * Math.sin(yy * 1.3 + rot)));
-        dot(c, x - w, y + yy, yy < -2 ? '#c9a878' : yy > 3 ? '#7a5c38' : '#a98456', w * 2, 1);
+      const R = 8;
+      for (let yy = -R + 1; yy <= R - 1; yy++) {
+        const w = Math.floor(Math.sqrt(R * R - yy * yy) * (1 + 0.08 * Math.sin(yy * 1.3 + 1.7)));
+        dot(c, x - w, y + yy, yy < -2 ? '#b9bcc4' : yy > 3 ? '#6c6f78' : '#8f929b', w * 2, 1);
       }
-      for (let i = 0; i < 3; i++) {
-        const a = rot + i * 2.1;
-        dot(c, Math.cos(a) * 4 + x - 1, Math.sin(a) * 4 + y - 1, '#5e4527', 2);
+      dot(c, x - 4, y - 5, '#d6d8de', 3, 2);
+      const spots: [number, number][] = [[-3.5, 0], [2.5, 1.3], [-0.5, 2.6], [4.5, 3.9], [-5, 5.1], [0.5, 6.0]];
+      for (const [v, ph] of spots) {
+        const ang = rot + ph;
+        const face = Math.cos(ang);
+        if (face <= 0.05) continue; // está en la cara de atrás
+        const along = Math.sin(ang) * Math.sqrt(R * R - v * v) * 0.85;
+        const sz = face > 0.5 ? 2 : 1;
+        dot(c, x + ux * along + px * v - sz / 2, y + uy * along + py * v - sz / 2, '#43464e', sz);
       }
       for (let i = 0; i < 3; i++) {
         const d = 10 + ((t * 30 + i * 7) % 10);
         c.globalAlpha = 0.6 - d * 0.03;
-        dot(c, x - ux * d + px * (i - 1) * 4, y - uy * d + 4 + py * (i - 1) * 4, '#d9bf93', 2);
+        dot(c, x - ux * d + px * (i - 1) * 4, y - uy * d + 4 + py * (i - 1) * 4, '#c9ccd4', 2);
       }
       c.globalAlpha = 1;
       return;
-    }
-    case 'flame': {
+    }    case 'flame': {
       // Llama: cabeza redonda, tres capas de color, cola que ondula y chispas; flota sobre su sombra
-      groundShadow(c, x, y + 8, 4);
+      groundShadow(c, x, y + 8, 3);
       const fy0 = y - 3;
       const layers: [string, number, number][] = [['#c9260f', 1, 1], ['#ff7a1f', 0.74, 0.8], ['#ffd34d', 0.46, 0.55]];
       for (const [col, k, len] of layers) {
         c.fillStyle = col;
-        const tail = 17 * len;
+        const tail = 12.5 * len;
         for (let d = 0; d <= tail; d += 1.5) {
           const f = d / tail;
-          const r = Math.max(0.6, 5.5 * k * (1 - f * f) * (1 - f * 0.35));
+          const r = Math.max(0.6, 4.1 * k * (1 - f * f) * (1 - f * 0.35));
           const wob = Math.sin(d * 0.7 - t * 30 + seed * 0.1) * f * 2.2;
           const qx = x - ux * d + px * wob;
           const qy = fy0 - uy * d + py * wob - f * 3;
@@ -148,8 +160,8 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       }
       dot(c, x - 1, fy0 - 1, '#fff6c8', 2);
       for (let i = 0; i < 2; i++) {
-        const dd = 12 + ((t * 40 + i * 9 + seed) % 14);
-        dot(c, x - ux * dd + px * (i ? 3 : -3), fy0 - uy * dd - dd * 0.25, '#ff9a3c', 1);
+        const dd = 9 + ((t * 40 + i * 9 + seed) % 11);
+        dot(c, x - ux * dd + px * (i ? 2 : -2), fy0 - uy * dd - dd * 0.25, '#ff9a3c', 1);
       }
       return;
     }
@@ -224,14 +236,14 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       return;
     }
     case 'glint': {
-      // Destello: estrella de cuatro puntas que gira, con halo suave y chispas que titilan por detrás
+      // Destello: estrella de seis puntas que gira, con halo suave y chispas que titilan por detrás
       groundShadow(c, x, y + 9, 3);
       c.globalAlpha = 0.2 + 0.08 * Math.sin(t * 16);
       ell(c, x, y - 2, 1, 0, 8, 8, '#ffffff');
       c.globalAlpha = 1;
       const a0 = rot * 0.5;
-      for (let dir = 0; dir < 4; dir++) {
-        const ang = a0 + (dir * Math.PI) / 2;
+      for (let dir = 0; dir < 6; dir++) {
+        const ang = a0 + (dir * Math.PI) / 3;
         for (let k = 0; k <= 7; k++) {
           dot(c, x + Math.cos(ang) * k - (k < 3 ? 1 : 0), y - 2 + Math.sin(ang) * k - (k < 3 ? 1 : 0), k < 3 ? '#ffffff' : k < 6 ? '#ffe680' : '#ffd23f', k < 3 ? 2 : 1);
         }
@@ -268,4 +280,50 @@ export function drawShot(c: Ctx, kind: ShotKind, x: number, y: number, vx: numbe
       c.fillRect(x, y - 1, 1, 3);
     }
   }
+}
+
+/**
+ * Rayo que va desde el Gotchi hasta el objetivo (no es un proyectil: golpea al instante).
+ * k: 0 al nacer, 1 al apagarse (se desvanece). El destello del impacto se dibuja en el extremo.
+ */
+export function drawBeam(c: Ctx, x1: number, y1: number, x2: number, y2: number, t: number, seed: number, k: number) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const n = Math.max(2, Math.round(len / 6));
+  const pts: [number, number][] = [[x1, y1]];
+  for (let i = 1; i < n; i++) {
+    const d = (len * i) / n;
+    const j = (Math.sin(i * 12.9 + seed * 0.31 + t * 40) * 4.6) | 0;
+    pts.push([x1 + ux * d + px * j, y1 + uy * d + py * j]);
+  }
+  pts.push([x2, y2]);
+  c.globalAlpha = 0.22 * (1 - k);
+  for (const [qx, qy] of pts) ell(c, qx, qy, 1, 0, 5, 5, '#ffe040');
+  c.globalAlpha = 1 - k * 0.7;
+  for (const [col, size] of [['#ffe040', 3], ['#ffffff', 1]] as [string, number][]) {
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1];
+      const [bx, by] = pts[i];
+      const m = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+      for (let q = 0; q <= m; q++) {
+        const qx = Math.round(ax + ((bx - ax) * q) / m);
+        const qy = Math.round(ay + ((by - ay) * q) / m);
+        dot(c, size === 3 ? qx - 1 : qx, size === 3 ? qy - 1 : qy, col, size);
+      }
+    }
+  }
+  // chispazo en el punto de impacto
+  c.globalAlpha = 1 - k;
+  ell(c, x2, y2, 1, 0, 4, 4, '#fff6a0');
+  ell(c, x2, y2, 1, 0, 2, 2, '#ffffff');
+  for (let i = 0; i < 4; i++) {
+    const a = seed + i * 1.7 + t * 20;
+    dot(c, x2 + Math.cos(a) * (5 + k * 5), y2 + Math.sin(a) * (5 + k * 5), '#ffe040', 1);
+  }
+  c.globalAlpha = 1;
 }
