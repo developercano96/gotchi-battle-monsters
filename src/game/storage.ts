@@ -1,29 +1,43 @@
 import type { Pet } from './engine';
+import { newRoster, type Roster } from './roster';
 import { BASIC_TOY, newWallet, type Wallet } from './wallet';
 
-const KEY = 'gotchi:v1';
+const KEY = 'gotchi:v1'; // formato antiguo: un solo Gotchi (se migra a la plantilla)
+const ROSTER_KEY = 'gotchi:roster:v1';
 
-interface Saved {
-  pet: Pet;
+interface SavedRoster {
+  roster: Roster;
   savedAt: number;
 }
 
-export function loadPet(): Saved | null {
+/** Carga la plantilla; si solo existe el guardado antiguo (un Gotchi) lo convierte. */
+export function loadRoster(): SavedRoster | null {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw) as Saved;
-    if (data?.pet?.v !== 1) return null;
-    if (!Number.isFinite(data.pet.xp)) data.pet.xp = 0; // partidas anteriores a la experiencia
-    return data;
+    const raw = localStorage.getItem(ROSTER_KEY);
+    if (raw) {
+      const data = JSON.parse(raw) as SavedRoster;
+      if (data?.roster?.v === 2 && Array.isArray(data.roster.slots) && data.roster.slots.length > 0) {
+        for (const s of data.roster.slots) if (s.kind === 'pet' && !Number.isFinite(s.pet.xp)) s.pet.xp = 0;
+        return data;
+      }
+    }
+    const old = localStorage.getItem(KEY);
+    if (old) {
+      const data = JSON.parse(old) as { pet: Pet; savedAt: number };
+      if (data?.pet?.v === 1) {
+        if (!Number.isFinite(data.pet.xp)) data.pet.xp = 0; // partidas anteriores a la experiencia
+        return { roster: newRoster(data.pet), savedAt: data.savedAt };
+      }
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-export function savePet(pet: Pet) {
+export function saveRoster(roster: Roster) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ pet, savedAt: Date.now() } satisfies Saved));
+    localStorage.setItem(ROSTER_KEY, JSON.stringify({ roster, savedAt: Date.now() } satisfies SavedRoster));
   } catch {
     // almacenamiento lleno o bloqueado: seguimos sin guardar
   }
@@ -49,13 +63,5 @@ export function saveWallet(wallet: Wallet) {
     localStorage.setItem(WALLET_KEY, JSON.stringify(wallet));
   } catch {
     // almacenamiento lleno o bloqueado: seguimos sin guardar
-  }
-}
-
-export function clearPet() {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // nada que hacer
   }
 }

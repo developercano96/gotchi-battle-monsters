@@ -32,7 +32,8 @@ import {
   type Pet,
 } from '@/game/engine';
 import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
-import { clearPet, loadPet, loadWallet, savePet, saveWallet } from '@/game/storage';
+import { loadRoster, loadWallet, saveRoster, saveWallet } from '@/game/storage';
+import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS, MAX_GOTCHIS, newEgg, newRoster, type Roster } from '@/game/roster';
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
 import { Stage } from './Stage';
@@ -40,7 +41,7 @@ import { Expedition } from './Expedition';
 import { TYPE_MODS } from '@/game/expedition';
 import { ItemIcon } from './ItemIcon';
 
-type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug';
+type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug' | 'gotchis';
 const SPEEDS = [1, 60, 600, 3600];
 const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
@@ -55,7 +56,10 @@ export function GotchiGame() {
 
   const [wallet, setWallet] = useState<Wallet>(newWallet);
   const [exploring, setExploring] = useState(false);
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [eggPick, setEggPick] = useState(false); // eligiendo el tipo del huevo de 1000
 
+  const rosterRef = useRef<Roster | null>(null);
   const petRef = useRef<Pet | null>(null);
   const walletRef = useRef<Wallet>(wallet);
   const speedRef = useRef(1);
@@ -69,11 +73,22 @@ export function GotchiGame() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const commit = useCallback((next: Pet) => {
-    petRef.current = next;
-    setPet(next);
-    savePet(next);
+  const commitRoster = useCallback((next: Roster) => {
+    rosterRef.current = next;
+    setRoster(next);
+    saveRoster(next);
   }, []);
+
+  /** Guarda el estado del Gotchi activo (y con él, toda la plantilla). */
+  const commit = useCallback(
+    (next: Pet) => {
+      petRef.current = next;
+      setPet(next);
+      const r = rosterRef.current ?? newRoster(next);
+      commitRoster({ ...r, slots: r.slots.map((s, i) => (i === r.active ? { kind: 'pet' as const, pet: next } : s)) });
+    },
+    [commitRoster],
+  );
 
   const commitWallet = useCallback((next: Wallet) => {
     walletRef.current = next;
@@ -87,18 +102,24 @@ export function GotchiGame() {
 
   // Carga inicial: recupera el Gotchi guardado (con el tiempo transcurrido) o crea uno al azar.
   useEffect(() => {
-    const saved = loadPet();
+    const saved = loadRoster();
     const now = Date.now();
     lastRef.current = now;
     walletRef.current = loadWallet();
     setWallet(walletRef.current);
-    if (saved) {
+    const first = saved?.roster.slots[saved.roster.active];
+    if (saved && first?.kind === 'pet') {
       const elapsed = Math.min(now - saved.savedAt, OFFLINE_CAP_MS);
-      const r = advance(saved.pet, elapsed);
+      const tick = advanceOthers(saved.roster, elapsed);
+      rosterRef.current = tick.roster;
+      setRoster(tick.roster);
+      const r = advance(first.pet, elapsed);
       commit(r.pet);
-      if (elapsed > 5 * 60_000) say(`Has estado fuera ${Math.round(elapsed / 60_000)} min. Mira cómo está.`);
+      if (tick.hatched.length) say('¡Ha eclosionado un huevo! Míralo en tus Gotchis.');
+      else if (elapsed > 5 * 60_000) say(`Has estado fuera ${Math.round(elapsed / 60_000)} min. Mira cómo está.`);
     } else {
       const fresh = newPet();
+      rosterRef.current = newRoster(fresh);
       commit(fresh);
       say(`¡Ha nacido ${speciesOf(fresh.speciesId).name}!`);
     }
@@ -116,9 +137,16 @@ export function GotchiGame() {
       if (r.pet !== cur) commit(r.pet);
       const first = r.events.find((e) => e !== 'call') ?? r.events[0];
       if (first) say(EVENT_TEXT[first]);
+      // El resto de la plantilla (otros Gotchis y huevos) también avanza con el tiempo
+      const ro = rosterRef.current;
+      if (ro && ro.slots.length > 1) {
+        const tick = advanceOthers(ro, real * speedRef.current);
+        if (tick.changed) commitRoster(tick.roster);
+        if (tick.hatched.length) say('🐣 ¡Ha eclosionado un huevo! Míralo en tus Gotchis.');
+      }
     }, 1000);
     return () => clearInterval(id);
-  }, [commit, say]);
+  }, [commit, commitRoster, say]);
 
   const changeSpeed = (s: number) => {
     speedRef.current = s;
@@ -257,6 +285,31 @@ export function GotchiGame() {
     say(up ? `Con ${base} ${up}` : base);
   };
 
+  const switchTo = (i: number) => {
+    const ro = rosterRef.current;
+    const s = ro?.slots[i];
+    if (!ro || !s || s.kind !== 'pet' || i === ro.active) return;
+    // Primero se guarda el activo (ya está en la plantilla) y luego se cambia
+    commitRoster({ ...ro, active: i });
+    petRef.current = s.pet;
+    setPet(s.pet);
+    setAnim(null);
+    setModal(null);
+    say(`Ahora juegas con ${speciesOf(s.pet.speciesId).name}.`);
+  };
+
+  const buyEgg = (type?: string) => {
+    const ro = rosterRef.current;
+    if (!ro || !canAddEgg(ro)) return say(`Ya tienes ${MAX_GOTCHIS} Gotchis: no caben más huevos.`);
+    const price = type ? EGG_CHOOSE_PRICE : EGG_RANDOM_PRICE;
+    const paid = pay(walletRef.current, price);
+    if (!paid) return say(`Te faltan ${price - walletRef.current.coins} monedas para el huevo.`);
+    commitWallet(paid);
+    commitRoster({ ...ro, slots: [...ro.slots, newEgg(type)] });
+    setEggPick(false);
+    say(`🥚 Huevo comprado. Eclosiona en ${Math.round(HATCH_MS / 60_000)} min.`);
+  };
+
   const hatch = (speciesId?: number) => {
     const fresh = newPet(speciesId);
     commit(fresh);
@@ -297,10 +350,13 @@ export function GotchiGame() {
           <div className="xp" role="meter" aria-label="Experiencia" aria-valuenow={xpInfo.cur} aria-valuemin={0} aria-valuemax={xpInfo.need || 1}>
             <b>Nv {xpInfo.lvl}</b>
             <span className="xp-bar"><i style={{ width: `${xpInfo.frac * 100}%` }} /></span>
-            <small>{xpInfo.need ? `/${xpInfo.need}` : 'MAX'}</small>
+            <small>{xpInfo.need ? `${xpInfo.cur}/${xpInfo.need}` : 'MAX'}</small>
           </div>
         </div>
         <div className="top-right">
+          <button className="coins" aria-label="Tus Gotchis" onClick={() => { setEggPick(false); setModal('gotchis'); }}>
+            🐣 {roster?.slots.length ?? 1}/{MAX_GOTCHIS}
+          </button>
           <button className="coins" aria-label={`${wallet.coins} monedas. Abrir tienda`} onClick={() => setModal('shop')}>
             <Coin /> {wallet.coins}
           </button>
@@ -408,6 +464,85 @@ export function GotchiGame() {
           <button className="btn ghost wide" onClick={() => setModal('shop')}>
             🛒 Ir a la tienda
           </button>
+        </Sheet>
+      )}
+
+      {modal === 'gotchis' && roster && (
+        <Sheet title="Tus Gotchis" onClose={() => { setModal(null); setEggPick(false); }}>
+          <p className="wallet-line">Tienes <Coin /> {wallet.coins}. Puedes tener hasta {MAX_GOTCHIS} Gotchis a la vez.</p>
+          <div className="slots">
+            {roster.slots.map((s, i) => {
+              if (s.kind === 'egg') {
+                const left = Math.max(0, Math.ceil((s.needMs - s.progressMs) / 1000));
+                const t = s.knownType ? TYPES[s.knownType as keyof typeof TYPES] : null;
+                return (
+                  <div key={i} className="slot egg">
+                    <span className="slot-ico" aria-hidden>🥚</span>
+                    <div className="slot-body">
+                      <b>{t ? `Huevo de tipo ${t.label}` : 'Huevo misterioso'}</b>
+                      <span className="slot-sub">Eclosiona en {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
+                      <span className="xp-bar"><i style={{ width: `${Math.min(100, (s.progressMs / s.needMs) * 100)}%` }} /></span>
+                    </div>
+                  </div>
+                );
+              }
+              const sp = speciesOf(s.pet.speciesId);
+              const lv = levelOf(s.pet.xp);
+              const isActive = i === roster.active;
+              return (
+                <button key={i} className={`slot ${isActive ? 'on' : ''}`} onClick={() => switchTo(i)} disabled={isActive}>
+                  <Sprite speciesId={s.pet.speciesId} className="slot-sprite" />
+                  <div className="slot-body">
+                    <b>{sp.name}</b>
+                    <span className="slot-sub">
+                      Nv {lv} · {stageOf(s.pet.ageMs)} {s.pet.alive ? '' : '· se ha ido'}
+                    </span>
+                  </div>
+                  <span className="slot-tag">{isActive ? 'Jugando' : 'Cambiar'}</span>
+                </button>
+              );
+            })}
+            {Array.from({ length: Math.max(0, MAX_GOTCHIS - roster.slots.length) }, (_, k) => (
+              <div key={`free${k}`} className="slot free">
+                <span className="slot-ico" aria-hidden>➕</span>
+                <div className="slot-body"><b>Hueco libre</b><span className="slot-sub">Compra un huevo abajo</span></div>
+              </div>
+            ))}
+          </div>
+
+          <h3>Huevos</h3>
+          {canAddEgg(roster) ? (
+            <>
+              <div className="items">
+                <button className={`item ${wallet.coins < EGG_RANDOM_PRICE ? 'short' : ''}`} onClick={() => buyEgg()}>
+                  <span className="item-icon big-egg" aria-hidden>🥚</span>
+                  <span className="item-name">Huevo aleatorio</span>
+                  <span className="item-fx">Sale un Gotchi de cualquier tipo</span>
+                  <span className="price"><Coin /> {EGG_RANDOM_PRICE}</span>
+                </button>
+                <button className={`item ${wallet.coins < EGG_CHOOSE_PRICE ? 'short' : ''}`} onClick={() => setEggPick((v) => !v)}>
+                  <span className="item-icon big-egg" aria-hidden>🪺</span>
+                  <span className="item-name">Huevo de un tipo</span>
+                  <span className="item-fx">Eliges el tipo del Gotchi</span>
+                  <span className="price"><Coin /> {EGG_CHOOSE_PRICE}</span>
+                </button>
+              </div>
+              {eggPick && (
+                <div className="chips">
+                  {(Object.keys(TYPES) as (keyof typeof TYPES)[]).map((tk) =>
+                    CREATURES.some((c) => c.type === tk) ? (
+                      <button key={tk} className="chip" onClick={() => buyEgg(tk)}>
+                        {TYPES[tk].emoji} {TYPES[tk].label}
+                      </button>
+                    ) : null,
+                  )}
+                </div>
+              )}
+              <p className="muted">El huevo tarda {Math.round(HATCH_MS / 60_000)} minutos en eclosionar y cuenta aunque cierres el juego.</p>
+            </>
+          ) : (
+            <p className="muted">Tienes los {MAX_GOTCHIS} huecos ocupados. No caben más huevos.</p>
+          )}
         </Sheet>
       )}
 
@@ -557,7 +692,6 @@ export function GotchiGame() {
                 <button
                   className="btn danger"
                   onClick={() => {
-                    clearPet();
                     hatch(pending === 'random' ? undefined : pending);
                   }}
                 >

@@ -80,3 +80,10 @@ Cada Gotchi tiene su propia experiencia (si muere o lo cambias, el siguiente emp
 - **Cuidados**: comer (+4, golosina +2), jugar (+5), limpiar (+3), medicina (+6), regañar bien (+5), despertarlo descansado (+3). Solo si la acción sale bien.
 - **Expedición**: +1 por enemigo, +30 por oleada superada, +50 por completarla.
 - **Premios**: al subir a un nivel N recibes 10 x N monedas. En la expedición, +3 % de vida y de daño por nivel.
+
+## Varios Gotchis y huevos
+
+- Hasta **3 Gotchis a la vez** (cada hueco es un Gotchi o un huevo). Se gestionan desde el botón 🐣 de la cabecera (`src/game/roster.ts`).
+- Se cambia de Gotchi con un toque; **todos siguen viviendo** (hambre, cacas...) aunque no juegues con ellos, y los huevos incuban aunque cierres el juego.
+- **Huevo aleatorio: 500 monedas** (sale un Gotchi de cualquier tipo). **Huevo de un tipo: 1000 monedas** (eliges el tipo). Incuban 3 minutos.
+- El guardado local pasa a `gotchi:roster:v1`; la partida antigua de un solo Gotchi se migra sola.

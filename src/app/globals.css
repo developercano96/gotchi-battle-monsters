@@ -816,3 +816,19 @@ button:focus-visible {
 .xp-bar { flex: 1; min-width: 70px; max-width: 120px; height: 6px; border-radius: 4px; background: rgba(255,255,255,0.15); overflow: hidden; }
 .xp-bar i { display: block; height: 100%; background: #ffd84a; transition: width 0.4s; }
 .xp small { opacity: 0.7; }
+
+/* Plantilla de Gotchis */
+.slots { display: grid; gap: 8px; margin: 8px 0 4px; }
+.slot { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: inherit; text-align: left; font: inherit; }
+button.slot { cursor: pointer; }
+.slot.on { border-color: #ffd84a; background: rgba(255,216,74,0.1); }
+.slot.free { border-style: dashed; opacity: 0.6; }
+.slot:disabled { opacity: 1; cursor: default; }
+.slot-sprite { width: 44px; height: 44px; flex: none; }
+.slot-ico { width: 44px; text-align: center; font-size: 1.7rem; flex: none; }
+.slot-body { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.slot-sub { font-size: 0.74rem; opacity: 0.75; }
+.slot-tag { font-size: 0.72rem; padding: 3px 8px; border-radius: 10px; background: rgba(255,255,255,0.12); }
+.slot.on .slot-tag { background: #ffd84a; color: #2a2100; font-weight: 700; }
+.big-egg { font-size: 1.8rem; }
+.slot .xp-bar { max-width: none; }
