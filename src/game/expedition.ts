@@ -73,6 +73,11 @@ export const VINE_TIME = 5;
 const VINE_SPIN = 5.5; // rad/s
 const VINE_HIT = 15; // daño por golpe (× multiplicador)
 const VINE_HIT_CD = 0.4; // cada enemigo puede recibir un golpe de rama cada tanto
+// Terremoto (tierra): zona fija que tiembla y daña a lo que hay dentro.
+export const QUAKE_R = 90;
+export const QUAKE_TIME = 2;
+const QUAKE_TICK = 0.25;
+const QUAKE_HIT = 12; // daño por golpe (× multiplicador); 8 golpes en 2 s
 // Ventisca (hielo): ola ancha que avanza en línea recta, atraviesa a todos los enemigos y los congela.
 export const GUST_SPEED = 240;
 export const GUST_LIFE = 0.75; // ~180 px de recorrido
@@ -121,9 +126,11 @@ export interface TypeMods {
   magnet: number; // multiplicador del imán de monedas
   hp: number; // multiplicador de vida máxima
   speed: number; // multiplicador de velocidad de movimiento
+  shot: 'bolt' | 'rock'; // aspecto y tamaño del disparo básico
+  shotSpeed: number; // velocidad del disparo básico
   special: SpecialDef;
 }
-const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1, speed: 1 };
+const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1, speed: 1, shot: 'bolt', shotSpeed: SHOT_SPEED };
 export const TYPE_MODS: Record<string, TypeMods> = {
   fuego: {
     ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
@@ -138,8 +145,8 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 45, info: 'ramas que giran a tu alrededor y golpean' },
   },
   tierra: {
-    ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95,
-    special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'sacude el suelo y aturde a los enemigos' },
+    ...base, color: '#b08a5a', role: 'Tanque', label: 'Piedras rodantes que atraviesan hasta 3 enemigos', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95, pierce: 2, shot: 'rock', shotSpeed: 105,
+    special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'zona que tiembla 2 s y daña a todo lo que hay dentro' },
   },
   aire: {
     ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2,
@@ -203,6 +210,16 @@ export interface EShot {
   life: number;
   dmg: number;
 }
+/** Zona fija en el suelo que daña a lo que hay dentro mientras dura (terremoto). */
+export interface Zone {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  life: number;
+  tick: number; // cuenta atrás hasta el siguiente golpe
+  seed: number; // para dibujar las grietas siempre igual
+}
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
   kind: 'ring' | 'bolt';
@@ -222,6 +239,9 @@ export interface Shot {
   dmg: number;
   pierce: number;
   hit: number[];
+  kind: 'bolt' | 'rock'; // proyectil normal o piedra rodante (tierra)
+  r: number; // radio de impacto
+  rot: number; // ángulo de giro (las piedras ruedan)
 }
 export interface Pickup {
   x: number;
@@ -254,6 +274,7 @@ export interface Run {
   energy: number;
   vineT: number; // segundos que le quedan a las ramas de las zarzas
   gusts: Gust[]; // olas de la ventisca en vuelo
+  zones: Zone[]; // terremotos activos
   channel: boolean; // especial "mantenido" activo
   chT: number; // segundos que lleva activo el especial mantenido (el Resplandor crece con él)
   prevHeld: boolean;
@@ -295,6 +316,7 @@ export function createRun(type: string): Run {
     energy: ENERGY_START,
     vineT: 0,
     gusts: [],
+    zones: [],
     channel: false,
     chT: 0,
     prevHeld: false,
@@ -589,11 +611,10 @@ function firePulse(run: Run, id: SpecialId) {
       ring(run, 26, m.color, 0.35);
       break;
     case 'quake':
-      for (const e of enemiesIn(run, 90)) {
-        hurtEnemy(e, S(40));
-        e.freeze = Math.max(e.freeze, freezeFor(e, 1.5));
-      }
-      ring(run, 90, m.color, 0.6);
+      // La zona se queda en el suelo donde se lanzó (no sigue al Gotchi) y tiembla 2 s
+      run.zones.push({ x: run.x, y: run.y, r: QUAKE_R, t: 0, life: QUAKE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000) });
+      emit(run, 'slam');
+      emit(run, 'rumble');
       break;
     case 'storm': {
       const targets = enemiesIn(run, 140)
@@ -625,6 +646,23 @@ function firePulse(run: Run, id: SpecialId) {
     default:
       break;
   }
+}
+
+/** Terremoto: cada 0,25 s golpea a todos los enemigos que estén dentro de la zona. */
+function zoneStep(run: Run, dt: number) {
+  for (const z of run.zones) {
+    z.t += dt;
+    z.tick -= dt;
+    if (z.tick > 0) continue;
+    z.tick += QUAKE_TICK;
+    for (const e of run.enemies) {
+      if (e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + ENEMIES[e.kind].radius * 0.5) {
+        hurtEnemy(e, QUAKE_HIT * damageMul(run));
+        e.flash = 0.08;
+      }
+    }
+  }
+  run.zones = run.zones.filter((z) => z.t < z.life);
 }
 
 /** Ola de la ventisca: avanza, y cada enemigo que toca recibe daño y se congela (una sola vez); la atraviesa entera. */
@@ -812,6 +850,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   }
   vineStep(run, dt);
   gustStep(run, dt);
+  zoneStep(run, dt);
   if (!run.channel) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
   for (const f of run.fx) f.t += dt;
   run.fx = run.fx.filter((f) => f.t < f.life);
@@ -867,12 +906,15 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
         run.shots.push({
           x: run.x,
           y: run.y - 6,
-          vx: ((e.x - run.x) / d) * SHOT_SPEED,
-          vy: ((e.y - run.y) / d) * SHOT_SPEED,
-          life: BASE_RANGE / SHOT_SPEED + 0.25,
+          vx: ((e.x - run.x) / d) * m.shotSpeed,
+          vy: ((e.y - run.y) / d) * m.shotSpeed,
+          life: BASE_RANGE / m.shotSpeed + (m.shot === 'rock' ? 0.45 : 0.25),
           dmg: BASE_DAMAGE * damageMul(run),
           pierce: m.pierce,
           hit: [],
+          kind: m.shot,
+          r: m.shot === 'rock' ? 8 : 3,
+          rot: 0,
         });
       }
       run.atkCd = BASE_COOLDOWN / m.rate;
@@ -887,10 +929,11 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     s.life -= dt;
+    s.rot += (Math.hypot(s.vx, s.vy) * dt) / s.r;
     for (const e of run.enemies) {
       if (s.life <= 0) break;
       if (e.hp <= 0 || s.hit.includes(e.id)) continue;
-      if (dist(e.x, e.y - 4, s.x, s.y) > ENEMIES[e.kind].radius + 3) continue;
+      if (dist(e.x, e.y - 4, s.x, s.y) > ENEMIES[e.kind].radius + s.r) continue;
       s.hit.push(e.id);
       e.hp -= s.dmg;
       e.flash = 0.12;

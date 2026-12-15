@@ -471,6 +471,24 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       for (const s of run.shots) {
         const x = sx(s.x);
         const y = sy(s.y);
+        if (s.kind === 'rock') {
+          // Piedra grande que rueda: cuerpo irregular, sombra en el suelo y motas que giran con ella
+          ctx.globalAlpha = 0.3;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(x - 6, y + 6, 12, 3);
+          ctx.globalAlpha = 1;
+          for (let yy = -7; yy <= 7; yy++) {
+            const w = Math.floor(Math.sqrt(64 - yy * yy) * (1 + 0.1 * Math.sin(yy * 1.3 + s.rot)));
+            ctx.fillStyle = yy < -2 ? '#c9a878' : yy > 3 ? '#7a5c38' : '#a98456';
+            ctx.fillRect(x - w, y + yy, w * 2, 1);
+          }
+          ctx.fillStyle = '#5e4527';
+          for (let i = 0; i < 3; i++) {
+            const a = s.rot + i * 2.1;
+            ctx.fillRect(Math.round(x + Math.cos(a) * 4) - 1, Math.round(y + Math.sin(a) * 4) - 1, 2, 2);
+          }
+          continue;
+        }
         ctx.fillStyle = run.mods.color;
         ctx.fillRect(x - 1, y - 2, 3, 5);
         ctx.fillRect(x - 2, y - 1, 5, 3);
@@ -530,6 +548,40 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             px = nx;
           }
           ctx.globalAlpha = 1;
+        }
+      }
+      for (const z of run.zones) {
+        // Terremoto: círculo de tierra que tiembla (el suelo vibra, salen grietas y polvo)
+        const k = z.t / z.life;
+        const zx = sx(z.x);
+        const zy = sy(z.y);
+        const jx = Math.round(Math.sin(z.t * 70) * 1.5);
+        const jy = Math.round(Math.cos(z.t * 83) * 1.5);
+        ctx.globalAlpha = 0.28 * (1 - k * 0.5);
+        ctx.fillStyle = '#6b4a28';
+        ctx.beginPath();
+        ctx.arc(zx + jx, zy + jy, z.r, 0, Math.PI * 2);
+        ctx.fill();
+        circle(zx + jx, zy + jy, z.r, '#c9a878', 0.9 * (1 - k * 0.4), 2);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#3a2814';
+        for (let i = 0; i < 7; i++) {
+          // grietas: segmentos que salen del centro, siempre las mismas por zona
+          const a = ((z.seed + i * 137) % 360) * (Math.PI / 180);
+          const len = z.r * (0.5 + (((z.seed + i * 53) % 40) / 100));
+          for (let d = 6; d < len; d += 3) {
+            const wob = Math.sin(d * 0.5 + i) * 2;
+            ctx.fillRect(Math.round(zx + jx + Math.cos(a) * d - Math.sin(a) * wob), Math.round(zy + jy + Math.sin(a) * d + Math.cos(a) * wob), 2, 2);
+          }
+        }
+        ctx.fillStyle = '#d9bf93';
+        for (let i = 0; i < 14; i++) {
+          // polvo que salta
+          const u = (i * 0.618 + z.seed * 0.01) % 1;
+          const a = u * Math.PI * 2 * 3;
+          const rr = z.r * ((i * 0.37 + 0.1) % 0.95);
+          const up = Math.abs(Math.sin(z.t * 9 + i)) * 7;
+          ctx.fillRect(Math.round(zx + Math.cos(a) * rr), Math.round(zy + Math.sin(a) * rr - up), 2, 2);
         }
       }
       for (const g of run.gusts) {

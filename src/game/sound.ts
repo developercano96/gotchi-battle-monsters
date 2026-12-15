@@ -3,7 +3,7 @@
 
 export type SfxName =
   | 'shot' | 'hit' | 'kill' | 'coin' | 'item' | 'hurt' | 'pulse'
-  | 'windup' | 'dash' | 'eshot' | 'slam' | 'boss' | 'wave' | 'win' | 'lose' | 'click';
+  | 'windup' | 'dash' | 'eshot' | 'slam' | 'rumble' | 'boss' | 'wave' | 'win' | 'lose' | 'click';
 
 const KEY = 'gotchi:sound:v1';
 
@@ -154,6 +154,10 @@ export function play(name: SfxName) {
     case 'slam':
       noise(0.4, 0.22, 500, 'lowpass', 0, 90);
       tone(100, 0.35, 'sine', 0.2, 38);
+      break;
+    case 'rumble':
+      noise(2, 0.16, 260, 'lowpass', 0, 120);
+      tone(55, 2, 'sine', 0.16, 42);
       break;
     case 'boss':
       tone(110, 0.9, 'sawtooth', 0.09, 98);
