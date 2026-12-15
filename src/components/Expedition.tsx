@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
+import { drawShot } from '@/game/shotArt';
 import {
   initAudio,
   isMuted,
@@ -470,119 +471,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
         } else ctx.drawImage(player.c, x, y);
       }
 
-      for (const s of run.shots) {
-        const x = sx(s.x);
-        const y = sy(s.y);
-        if (s.kind === 'jet' || s.kind === 'zap') {
-          const sp = Math.hypot(s.vx, s.vy) || 1;
-          const ux = s.vx / sp;
-          const uy = s.vy / sp;
-          const px = -uy;
-          const py = ux;
-          if (s.kind === 'jet') {
-            // Chorro: hilera de gotas que se estrecha hacia atrás, con cabeza clara
-            for (let d = 0; d < 34; d += 2) {
-              const w = d < 6 ? 3 : d < 20 ? 2 : 1;
-              const wob = Math.sin(d * 0.6 + run.t * 30) * 1.2;
-              ctx.globalAlpha = 1 - d / 40;
-              ctx.fillStyle = d < 6 ? '#e8f6ff' : d % 4 ? '#4aa8ff' : '#8fd0ff';
-              ctx.fillRect(Math.round(x - ux * d + px * wob - w / 2), Math.round(y - uy * d + py * wob - w / 2), w, w);
-            }
-            ctx.globalAlpha = 1;
-          } else {
-            // Rayo: línea quebrada amarilla con núcleo blanco que parpadea
-            const seg = 6;
-            let ax = x;
-            let ay = y;
-            for (let i = 1; i <= seg; i++) {
-              const d = i * 6;
-              const j = (Math.sin(i * 12.9 + s.x * 0.31 + run.t * 40) * 4.6) | 0;
-              const bx = x - ux * d + px * j;
-              const by = y - uy * d + py * j;
-              const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
-              for (let k = 0; k <= n; k += 1) {
-                const qx = Math.round(ax + ((bx - ax) * k) / n);
-                const qy = Math.round(ay + ((by - ay) * k) / n);
-                ctx.fillStyle = '#ffe040';
-                ctx.fillRect(qx - 1, qy - 1, 3, 3);
-              }
-              ax = bx;
-              ay = by;
-            }
-            ax = x;
-            ay = y;
-            for (let i = 1; i <= seg; i++) {
-              const d = i * 6;
-              const j = (Math.sin(i * 12.9 + s.x * 0.31 + run.t * 40) * 4.6) | 0;
-              const bx = x - ux * d + px * j;
-              const by = y - uy * d + py * j;
-              const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
-              for (let k = 0; k <= n; k += 1) {
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(Math.round(ax + ((bx - ax) * k) / n), Math.round(ay + ((by - ay) * k) / n), 1, 1);
-              }
-              ax = bx;
-              ay = by;
-            }
-          }
-          continue;
-        }
-        if (s.kind === 'rock') {
-          // Piedra grande que rueda: cuerpo irregular, sombra en el suelo y motas que giran con ella
-          ctx.globalAlpha = 0.3;
-          ctx.fillStyle = '#000';
-          ctx.fillRect(x - 6, y + 6, 12, 3);
-          ctx.globalAlpha = 1;
-          for (let yy = -7; yy <= 7; yy++) {
-            const w = Math.floor(Math.sqrt(64 - yy * yy) * (1 + 0.1 * Math.sin(yy * 1.3 + s.rot)));
-            ctx.fillStyle = yy < -2 ? '#c9a878' : yy > 3 ? '#7a5c38' : '#a98456';
-            ctx.fillRect(x - w, y + yy, w * 2, 1);
-          }
-          ctx.fillStyle = '#5e4527';
-          for (let i = 0; i < 3; i++) {
-            const a = s.rot + i * 2.1;
-            ctx.fillRect(Math.round(x + Math.cos(a) * 4) - 1, Math.round(y + Math.sin(a) * 4) - 1, 2, 2);
-          }
-          continue;
-        }
-        if (s.kind === 'flame') {
-          // Llama: gota de fuego con la cola hacia atrás que ondula, flotando sobre su sombra en el suelo
-          const sp = Math.hypot(s.vx, s.vy) || 1;
-          const ux = s.vx / sp;
-          const uy = s.vy / sp;
-          const px = -uy;
-          const py = ux;
-          shadow(x, y + 8, 4);
-          const fy0 = y - 3;
-          // Tres capas (rojo, naranja, amarillo): la cabeza es redonda y la cola se afina como la punta de una llama
-          const layers: [string, number, number][] = [['#c9260f', 1, 1], ['#ff7a1f', 0.74, 0.8], ['#ffd34d', 0.46, 0.55]];
-          for (const [col, k, len] of layers) {
-            ctx.fillStyle = col;
-            const tail = 17 * len;
-            for (let d = 0; d <= tail; d += 1.5) {
-              const f = d / tail;
-              const r = Math.max(0.6, 5.5 * k * (1 - f * f) * (1 - f * 0.35));
-              const wob = Math.sin(d * 0.7 - run.t * 30 + s.x * 0.1) * f * 2.2;
-              const qx = x - ux * d + px * wob;
-              const qy = fy0 - uy * d + py * wob - f * 3; // el fuego sube un poco al alejarse
-              ctx.fillRect(Math.round(qx - r), Math.round(qy - r), Math.max(1, Math.round(r * 2)), Math.max(1, Math.round(r * 2)));
-            }
-          }
-          ctx.fillStyle = '#fff6c8';
-          ctx.fillRect(Math.round(x - 1), Math.round(fy0 - 1), 2, 2);
-          ctx.fillStyle = '#ff9a3c';
-          for (let i = 0; i < 2; i++) {
-            // chispas que se sueltan por detrás
-            const dd = 12 + ((run.t * 40 + i * 9 + s.x) % 14);
-            ctx.fillRect(Math.round(x - ux * dd + px * (i ? 3 : -3)), Math.round(fy0 - uy * dd - dd * 0.25), 1, 1);
-          }          continue;
-        }
-        ctx.fillStyle = run.mods.color;
-        ctx.fillRect(x - 1, y - 2, 3, 5);
-        ctx.fillRect(x - 2, y - 1, 5, 3);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x, y - 1, 1, 3);
-      }
+      for (const s of run.shots) drawShot(ctx, s.kind, sx(s.x), sy(s.y), s.vx, s.vy, s.rot, run.t, s.x, run.mods.color);
 
       // Proyectiles enemigos (esquivables)
       for (const s of run.eshots) {

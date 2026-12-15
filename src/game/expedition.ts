@@ -1,6 +1,7 @@
 // Lógica pura del minijuego "Expedición": arena 2D infinita vista desde arriba. El Gotchi se mueve
 // con un joystick y ataca solo al enemigo más cercano; los enemigos sueltan monedas y objetos.
 // Sin React ni canvas: `stepRun` avanza la simulación y el componente solo la dibuja.
+import type { ShotKind } from './shotArt';
 
 export const PLAYER_SPEED = 72; // px de juego por segundo
 export const PLAYER_R = 8;
@@ -131,7 +132,7 @@ export interface TypeMods {
   magnet: number; // multiplicador del imán de monedas
   hp: number; // multiplicador de vida máxima
   speed: number; // multiplicador de velocidad de movimiento
-  shot: 'bolt' | 'rock' | 'jet' | 'zap' | 'flame'; // aspecto y tamaño del disparo básico
+  shot: ShotKind; // aspecto y tamaño del disparo básico
   shotSpeed: number; // velocidad del disparo básico
   special: SpecialDef;
 }
@@ -146,7 +147,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'chorro continuo' },
   },
   planta: {
-    ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
+    ...base, color: '#5fd38d', role: 'Tanque', label: 'Hojas cortantes, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1, shot: 'leaf',
     special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 55, info: 'ramas que giran a tu alrededor y golpean' },
   },
   tierra: {
@@ -154,7 +155,7 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'zona que tiembla 2 s y daña a todo lo que hay dentro' },
   },
   aire: {
-    ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2,
+    ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2, shot: 'wind',
     special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'remolino que daña y empuja' },
   },
   rayo: {
@@ -162,19 +163,19 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'storm', name: 'Tormenta', icon: '⚡', mode: 'pulse', amount: 50, info: 'rayos sobre los 6 enemigos más cercanos' },
   },
   hielo: {
-    ...base, color: '#9adfff', role: 'Control', label: 'Carámbanos que ralentizan',  slow: 0.5,
+    ...base, color: '#9adfff', role: 'Control', label: 'Carámbanos que ralentizan', slow: 0.5, shot: 'shard',
     special: { id: 'blizzard', name: 'Ventisca', icon: '❄️', mode: 'pulse', amount: 50, info: 'ola de hielo ancha que atraviesa y congela' },
   },
   sombra: {
-    ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85,
+    ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85, shot: 'orb',
     special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'absorbe vida de los enemigos' },
   },
   luz: {
-    ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2, dmg: 1.15, rate: 1.1,
+    ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2, dmg: 1.15, rate: 1.1, shot: 'glint',
     special: { id: 'radiance', name: 'Resplandor', icon: '✨', mode: 'hold', amount: 24, info: 'un halo que quema cada vez más y atrae el botín' },
   },
   metal: {
-    ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.95,
+    ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.95, shot: 'screw',
     special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'casi no recibes daño' },
   },
 };
@@ -247,7 +248,7 @@ export interface Shot {
   dmg: number;
   pierce: number;
   hit: number[];
-  kind: 'bolt' | 'rock' | 'jet' | 'zap' | 'flame'; // proyectil normal o piedra rodante (tierra)
+  kind: ShotKind; // proyectil normal o piedra rodante (tierra)
   r: number; // radio de impacto
   rot: number; // ángulo de giro (las piedras ruedan)
 }
@@ -938,7 +939,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
           pierce: m.pierce,
           hit: [],
           kind: m.shot,
-          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : m.shot === 'flame' ? 5 : 3,
+          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : m.shot === 'flame' ? 5 : m.shot === 'orb' ? 4 : 3,
           rot: 0,
         });
       }

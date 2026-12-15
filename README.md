@@ -113,3 +113,7 @@ En el menú de comida, sección *Bebidas*: **Bebida energética, 200 monedas** (
 ## Ataque básico de fuego
 
 Sale como una llama (cabeza redonda, tres capas de color, cola que ondula y chispas) que flota sobre su sombra en el suelo, igual que los objetos que se recogen por el mapa.
+
+## Ataques básicos por tipo
+
+Cada tipo tiene su propio disparo (código en `src/game/shotArt.ts`): fuego llama, agua chorro, planta hoja cortante, tierra piedra rodante, aire ráfaga, rayo relámpago doble, hielo carámbano, sombra orbe, luz destello y metal tornillo. Todos flotan sobre su sombra en el suelo. La página `/muestras/ataques-basicos.html` los enseña animados y ampliados (usa el mismo código que el juego).
