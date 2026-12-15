@@ -545,6 +545,38 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           }
           continue;
         }
+        if (s.kind === 'flame') {
+          // Llama: gota de fuego con la cola hacia atrás que ondula, flotando sobre su sombra en el suelo
+          const sp = Math.hypot(s.vx, s.vy) || 1;
+          const ux = s.vx / sp;
+          const uy = s.vy / sp;
+          const px = -uy;
+          const py = ux;
+          shadow(x, y + 8, 4);
+          const fy0 = y - 3;
+          // Tres capas (rojo, naranja, amarillo): la cabeza es redonda y la cola se afina como la punta de una llama
+          const layers: [string, number, number][] = [['#c9260f', 1, 1], ['#ff7a1f', 0.74, 0.8], ['#ffd34d', 0.46, 0.55]];
+          for (const [col, k, len] of layers) {
+            ctx.fillStyle = col;
+            const tail = 17 * len;
+            for (let d = 0; d <= tail; d += 1.5) {
+              const f = d / tail;
+              const r = Math.max(0.6, 5.5 * k * (1 - f * f) * (1 - f * 0.35));
+              const wob = Math.sin(d * 0.7 - run.t * 30 + s.x * 0.1) * f * 2.2;
+              const qx = x - ux * d + px * wob;
+              const qy = fy0 - uy * d + py * wob - f * 3; // el fuego sube un poco al alejarse
+              ctx.fillRect(Math.round(qx - r), Math.round(qy - r), Math.max(1, Math.round(r * 2)), Math.max(1, Math.round(r * 2)));
+            }
+          }
+          ctx.fillStyle = '#fff6c8';
+          ctx.fillRect(Math.round(x - 1), Math.round(fy0 - 1), 2, 2);
+          ctx.fillStyle = '#ff9a3c';
+          for (let i = 0; i < 2; i++) {
+            // chispas que se sueltan por detrás
+            const dd = 12 + ((run.t * 40 + i * 9 + s.x) % 14);
+            ctx.fillRect(Math.round(x - ux * dd + px * (i ? 3 : -3)), Math.round(fy0 - uy * dd - dd * 0.25), 1, 1);
+          }          continue;
+        }
         ctx.fillStyle = run.mods.color;
         ctx.fillRect(x - 1, y - 2, 3, 5);
         ctx.fillRect(x - 2, y - 1, 5, 3);

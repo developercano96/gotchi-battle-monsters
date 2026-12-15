@@ -131,14 +131,14 @@ export interface TypeMods {
   magnet: number; // multiplicador del imán de monedas
   hp: number; // multiplicador de vida máxima
   speed: number; // multiplicador de velocidad de movimiento
-  shot: 'bolt' | 'rock' | 'jet' | 'zap'; // aspecto y tamaño del disparo básico
+  shot: 'bolt' | 'rock' | 'jet' | 'zap' | 'flame'; // aspecto y tamaño del disparo básico
   shotSpeed: number; // velocidad del disparo básico
   special: SpecialDef;
 }
 const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1, speed: 1, shot: 'bolt', shotSpeed: SHOT_SPEED };
 export const TYPE_MODS: Record<string, TypeMods> = {
   fuego: {
-    ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
+    ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Llamas: mucho daño, poca vida', dmg: 1.5, hp: 0.8, shot: 'flame',
     special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que avanza en línea recta hacia el enemigo más cercano al lanzarla y quema con el tiempo' },
   },
   agua: {
@@ -247,7 +247,7 @@ export interface Shot {
   dmg: number;
   pierce: number;
   hit: number[];
-  kind: 'bolt' | 'rock' | 'jet' | 'zap'; // proyectil normal o piedra rodante (tierra)
+  kind: 'bolt' | 'rock' | 'jet' | 'zap' | 'flame'; // proyectil normal o piedra rodante (tierra)
   r: number; // radio de impacto
   rot: number; // ángulo de giro (las piedras ruedan)
 }
@@ -938,7 +938,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
           pierce: m.pierce,
           hit: [],
           kind: m.shot,
-          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : 3,
+          r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : m.shot === 'flame' ? 5 : 3,
           rot: 0,
         });
       }

@@ -109,3 +109,7 @@ Al iniciar sesión, la primera sincronización compara la partida local con la d
 ## Bebida energética
 
 En el menú de comida, sección *Bebidas*: **Bebida energética, 200 monedas** (cara a propósito), devuelve **+50 de energía** de golpe y +3 de ánimo. No se puede dar si la energía ya está en 85 o más y no da experiencia.
+
+## Ataque básico de fuego
+
+Sale como una llama (cabeza redonda, tres capas de color, cola que ondula y chispas) que flota sobre su sombra en el suelo, igual que los objetos que se recogen por el mapa.
