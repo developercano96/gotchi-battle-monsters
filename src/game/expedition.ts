@@ -80,6 +80,7 @@ const QUAKE_TICK = 0.25;
 const FIRE_R = 74;
 const FIRE_TIME = 4;
 const FIRE_TICK = 0.25;
+const FIRE_SPEED = 34; // px/s: el charco avanza despacio hacia el enemigo más cercano
 const FIRE_HIT = 5; // 16 golpes en 4 s = 80 en total si el enemigo se queda dentro
 const QUAKE_HIT = 12; // daño por golpe (× multiplicador); 8 golpes en 2 s
 // Ventisca (hielo): ola ancha que avanza en línea recta, atraviesa a todos los enemigos y los congela.
@@ -138,7 +139,7 @@ const base: Omit<TypeMods, 'color' | 'label' | 'role' | 'special'> = { dmg: 1, r
 export const TYPE_MODS: Record<string, TypeMods> = {
   fuego: {
     ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
-    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que quema con el tiempo' },
+    special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'charco de llamas que avanza hacia el enemigo más cercano y quema con el tiempo' },
   },
   agua: {
     ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorro de agua que atraviesa enemigos', pierce: 1, hp: 1.1, shot: 'jet', shotSpeed: 250,
@@ -659,6 +660,21 @@ function zoneStep(run: Run, dt: number) {
   for (const z of run.zones) {
     z.t += dt;
     z.tick -= dt;
+    if (z.kind === 'fire') {
+      // Se desplaza lentamente hacia el enemigo que en ese momento esté más cerca de la zona
+      let best: Run['enemies'][number] | null = null;
+      let bd = Infinity;
+      for (const e of run.enemies) {
+        if (e.hp <= 0) continue;
+        const d = dist(e.x, e.y, z.x, z.y);
+        if (d < bd) { bd = d; best = e; }
+      }
+      if (best && bd > 4) {
+        const s = Math.min(FIRE_SPEED * dt, bd);
+        z.x += ((best.x - z.x) / bd) * s;
+        z.y += ((best.y - z.y) / bd) * s;
+      }
+    }
     if (z.tick > 0) continue;
     const fire = z.kind === 'fire';
     z.tick += fire ? FIRE_TICK : QUAKE_TICK;
