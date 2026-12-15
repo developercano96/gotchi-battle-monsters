@@ -7,8 +7,8 @@ import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
 import {
-  BOSS_AT,
   createRun,
+  damageMul,
   DRAIN_R,
   ENEMIES,
   ENERGY_MAX,
@@ -16,9 +16,10 @@ import {
   modsOf,
   PLAYER_R,
   rewardOf,
-  RUN_SECONDS,
   stepRun,
   TORRENT_LEN,
+  TOTAL_WAVES,
+  WAVES,
   WHIRL_R,
   type EnemyKind,
   type Run,
@@ -174,6 +175,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
   const spBtnRef = useRef<HTMLButtonElement>(null);
   const specialRef = useRef(false); // botón de especial pulsado
   const timeRef = useRef<HTMLSpanElement>(null);
+  const powRef = useRef<HTMLSpanElement>(null);
   const coinRef = useRef<HTMLSpanElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
@@ -200,7 +202,8 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     const half = halve(t.w, t.h, t.pixels);
     const player = makeImg(half.w, half.h, half.pixels);
     const enemyImg: Record<EnemyKind, Img> = { slime: artImg('slime'), bat: artImg('bat'), brute: artImg('brute'), boss: artImg('boss') };
-    const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet') };
+    const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet'), energy: artImg('energy'), power: artImg('power') };
+    const HALO: Partial<Record<string, string>> = { heart: '#ff6b7d', energy: '#4aa8ff', power: '#ff8a2a' };
     const tiles = makeTiles();
 
     // Tamaño: 1 píxel de juego = PIXEL píxeles de pantalla
@@ -325,6 +328,16 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       for (const p of run.pickups) {
         const im = pickImg[p.kind];
         const bob = Math.sin(p.age * 6) * 1.2;
+        const halo = HALO[p.kind];
+        if (halo) {
+          // Los objetos de ayuda brillan para distinguirlos del botín normal.
+          ctx.globalAlpha = 0.22 + Math.sin(p.age * 5) * 0.08;
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(sx(p.x), sy(p.y), 9 + Math.sin(p.age * 5) * 1.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
         shadow(sx(p.x), sy(p.y) + im.h / 2, 3);
         ctx.drawImage(im.c, sx(p.x - im.w / 2), sy(p.y - im.h / 2 + bob));
       }
@@ -467,7 +480,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     };
 
     // HUD (se escribe solo cuando cambia, sin pasar por React)
-    const hud = { hp: -1, time: -1, coins: -1, en: -1, ready: false, on: false };
+    const hud = { hp: -1, time: '', pow: -1, coins: -1, en: -1, ready: false, on: false };
     const updateHud = () => {
       const en = Math.round(run.energy);
       if (en !== hud.en) {
@@ -488,10 +501,21 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         if (hpRef.current) hpRef.current.style.width = `${(run.hp / run.maxHp) * 100}%`;
         if (hpTextRef.current) hpTextRef.current.textContent = String(hp);
       }
-      const left = Math.max(0, Math.ceil(RUN_SECONDS - run.t));
-      if (left !== hud.time) {
-        hud.time = left;
-        if (timeRef.current) timeRef.current.textContent = `0:${String(left).padStart(2, '0')}`;
+      const wv = Math.min(run.wave, TOTAL_WAVES);
+      const label = run.bossOut
+        ? `Oleada ${wv}/${TOTAL_WAVES} · ¡JEFE!`
+        : run.breakT > 0 && run.t > 3
+          ? `Oleada ${wv}/${TOTAL_WAVES} · ¡Prepárate!`
+          : `Oleada ${wv}/${TOTAL_WAVES} · ${WAVES[wv - 1].quota - run.spawned + run.enemies.filter((e) => e.kind !== 'boss').length} quedan`;
+      if (label !== hud.time) {
+        hud.time = label;
+        if (timeRef.current) timeRef.current.textContent = label;
+      }
+      if (run.power !== hud.pow) {
+        hud.pow = run.power;
+        if (powRef.current) {
+          powRef.current.textContent = run.power ? `⚔ +${Math.round((damageMul(run) / run.mods.dmg - 1) * 100)}%` : '';
+        }
       }
       if (run.coins !== hud.coins) {
         hud.coins = run.coins;
@@ -501,16 +525,23 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
 
     let raf = 0;
     let last = performance.now();
-    let bossShown = false;
+    let shownWave = 1;
+    let shownBoss = 0;
     let finished = false;
     const frame = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!pausedRef.current) {
         stepRun(run, dt, direction(), Math.hypot(vw, vh) / 2, specialRef.current);
-        if (run.bossDone && !bossShown) {
-          bossShown = true;
-          banner('¡Ha llegado el jefe!');
+        if (run.phase === 'playing') {
+          if (run.wave !== shownWave && run.wave <= TOTAL_WAVES) {
+            shownWave = run.wave;
+            banner(`Oleada ${run.wave} de ${TOTAL_WAVES}: ¡cada vez más monstruos!`);
+          }
+          if (run.bossOut && shownBoss !== run.wave) {
+            shownBoss = run.wave;
+            banner(`¡Jefe de la oleada ${run.wave}!`);
+          }
         }
       }
       render(run.x - vw / 2, run.y - vh / 2);
@@ -566,8 +597,9 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             <i ref={enRef} />
           </div>
         </div>
-        <span className="exp-time" ref={timeRef}>
-          0:{RUN_SECONDS}
+        <span className="exp-time">
+          <span ref={timeRef}>Oleada 1/{TOTAL_WAVES}</span>
+          <span className="exp-pow" ref={powRef} />
         </span>
         <span className="exp-coins">
           <i className="coin" aria-hidden /> <span ref={coinRef}>0</span>
@@ -581,7 +613,9 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
       <div className="exp-hint" ref={hintRef}>
         👆 Arrastra con el pulgar izquierdo para moverte.
         <br />
-        {species.name} ataca solo. Aguanta {RUN_SECONDS} s (jefe a los {BOSS_AT} s).
+        {species.name} ataca solo. Sobrevive a {TOTAL_WAVES} oleadas: cada una acaba con un jefe.
+        <br />
+        Recoge ❤ vida, ⚡ energía y ⬆ poder (más daño).
         <br />
         {mods.special.mode === 'hold' ? 'Mantén' : 'Toca'} el botón de la derecha: {mods.special.info}.
       </div>
@@ -636,7 +670,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             <p className="reward">
               <i className="coin" aria-hidden /> +{result.reward}
             </p>
-            {result.phase === 'lost' && <p className="muted">Te llevas la mitad por no aguantar el minuto.</p>}
+            {result.phase === 'lost' && <p className="muted">Te llevas la mitad por no completar las oleadas.</p>}
             <button className="btn primary wide" onClick={() => onFinish(result.reward)}>
               Recoger y volver
             </button>

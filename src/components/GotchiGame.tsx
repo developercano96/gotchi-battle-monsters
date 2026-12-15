@@ -384,7 +384,7 @@ export function GotchiGame() {
         <Sheet title="Expedición" onClose={() => setModal(null)}>
           <p>
             {species.name} sale a explorar: un mapa infinito con enemigos. Muévelo con el pulgar izquierdo; él ataca solo.
-            Recoge las monedas que sueltan los enemigos y aguanta un minuto.
+            Recoge las monedas que sueltan los enemigos y supera 3 oleadas, cada una con su jefe.
           </p>
           <ul className="rules">
             <li>
@@ -393,7 +393,7 @@ export function GotchiGame() {
             <li>
               {type.emoji} {TYPE_MODS[species.type]?.role ?? 'Básico'}: {TYPE_MODS[species.type]?.label ?? 'ataque básico'}. Especial: {TYPE_MODS[species.type]?.special.name ?? '—'}.
             </li>
-            <li>Si aguantas el minuto, te llevas todas las monedas; si te derrotan, la mitad.</li>
+            <li>Si superas las 3 oleadas, te llevas todas las monedas; si te derrotan, la mitad. Por el mapa salen objetos de vida, energía y poder.</li>
           </ul>
           <button className="btn primary wide" onClick={startExplore}>
             🗺️ ¡Salir de expedición!

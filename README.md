@@ -39,8 +39,10 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 
 ## Expedición (minijuego)
 - Arena 2D infinita vista desde arriba. Joystick flotante con el pulgar en la mitad izquierda (en escritorio, WASD o flechas). El Gotchi ataca solo al enemigo más cercano.
-- Dura 60 s, con un jefe a los 40 s. Los enemigos (slime, murciélago, bruto, jefe) sueltan monedas, rupias (valen 5), corazones e imanes.
-- Cuesta 20 de energía al salir. Si aguantas el minuto te llevas todas las monedas; si te derrotan o abandonas, la mitad.
+- **Sin tiempo límite: 3 oleadas con su jefe** (`WAVES` en `src/game/expedition.ts`: 45, 70 y 100 monstruos, cada vez más vida, daño y ritmo de aparición). Al caer el jefe empieza la siguiente; al caer el tercero se gana (unos 4-5 min).
+- Los enemigos (slime, murciélago, bruto, jefe) sueltan monedas, rupias, corazones, energía e imanes.
+- **Objetos de ayuda que aparecen solos por el mapa** (con halo): ❤ vida (+30 %), ⚡ energía (+50) y ⬆ poder (+12 % de daño acumulable, hasta 8). Los jefes sueltan los tres.
+- Cuesta 20 de energía al salir. Si superas las 3 oleadas te llevas todas las monedas (~100); si te derrotan o abandonas, la mitad.
 - Cada tipo de Gotchi tiene un **rol** y ataca distinto (`TYPE_MODS` en `src/game/expedition.ts`): tanques (metal, tierra, planta: más vida y menos daño), cañones de cristal (fuego, rayo, sombra: mucho daño y poca vida), veloz (aire), control (hielo), apoyo (luz) y equilibrado (agua).
 - **Barra de energía y ataque especial** (botón redondo a la derecha, o Espacio/E en escritorio). La energía se recarga sola y con cada enemigo derrotado. Dos modos:
   - *Pulso* (toque, gasta de golpe, más fuerte): fuego Nova ígnea, planta Floración, tierra Terremoto, rayo Tormenta, hielo Ventisca, luz Destello.

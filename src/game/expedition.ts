@@ -2,8 +2,6 @@
 // con un joystick y ataca solo al enemigo más cercano; los enemigos sueltan monedas y objetos.
 // Sin React ni canvas: `stepRun` avanza la simulación y el componente solo la dibuja.
 
-export const RUN_SECONDS = 60;
-export const BOSS_AT = 40;
 export const PLAYER_SPEED = 72; // px de juego por segundo
 export const PLAYER_R = 8;
 const BASE_HP = 100;
@@ -13,11 +11,32 @@ const BASE_DAMAGE = 10;
 const SHOT_SPEED = 180;
 const BASE_MAGNET = 30;
 const COLLECT_R = 11;
-const MAX_ENEMIES = 38;
 const MAX_PICKUPS = 90;
 
+// ───────────── Oleadas ─────────────
+// Sin tiempo límite: cada oleada suelta `quota` monstruos y, al terminar de salir, aparece su jefe.
+// Al derrotar al jefe empieza la siguiente; al caer el de la tercera, se gana la expedición.
+export interface WaveDef {
+  quota: number; // monstruos normales de la oleada
+  interval: number; // segundos entre apariciones al empezar (baja con el avance)
+  hpMul: number; // multiplicador de vida de los monstruos
+  dmgMul: number; // multiplicador del daño que hacen
+  bossHp: number;
+  maxEnemies: number; // tope de monstruos a la vez
+}
+export const WAVES: WaveDef[] = [
+  { quota: 45, interval: 1.0, hpMul: 1, dmgMul: 1, bossHp: 320, maxEnemies: 36 },
+  { quota: 70, interval: 0.8, hpMul: 1.35, dmgMul: 1.12, bossHp: 520, maxEnemies: 44 },
+  { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.3, bossHp: 800, maxEnemies: 52 },
+];
+export const TOTAL_WAVES = WAVES.length;
+const WAVE_BREAK = 3.5; // pausa entre oleadas
+const ITEM_EVERY = 7; // cada cuántos segundos aparece un objeto de ayuda en el mapa
+const POWER_STEP = 0.12; // +12 % de daño por cada objeto de poder
+export const MAX_POWER = 8;
+
 export type EnemyKind = 'slime' | 'bat' | 'brute' | 'boss';
-export type PickupKind = 'coin' | 'rupee' | 'heart' | 'magnet';
+export type PickupKind = 'coin' | 'rupee' | 'heart' | 'magnet' | 'energy' | 'power';
 
 interface EnemyDef {
   hp: number;
@@ -82,11 +101,11 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'mantén pulsado: chorro continuo' },
   },
   planta: {
-    ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 2.5, hp: 1.2, dmg: 0.9,
+    ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
     special: { id: 'bloom', name: 'Floración', icon: '🌿', mode: 'pulse', amount: 55, info: 'cura el 30 % de tu vida y daña cerca' },
   },
   tierra: {
-    ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.8, hp: 1.3, speed: 0.9,
+    ...base, color: '#b08a5a', role: 'Tanque', label: 'Rocas lentas pero potentes y más vida', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95,
     special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'sacude el suelo y aturde a los enemigos' },
   },
   aire: {
@@ -106,11 +125,11 @@ export const TYPE_MODS: Record<string, TypeMods> = {
     special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'mantén pulsado: absorbe vida de los enemigos' },
   },
   luz: {
-    ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2,
+    ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2, dmg: 1.15, rate: 1.1,
     special: { id: 'flash', name: 'Destello', icon: '✨', mode: 'pulse', amount: 45, info: 'daña y atrae todo el botín del suelo' },
   },
   metal: {
-    ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.8,
+    ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.95,
     special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'mantén pulsado: casi no recibes daño' },
   },
 };
@@ -170,6 +189,12 @@ export interface Run {
   maxHp: number;
   hurt: number;
   atkCd: number;
+  wave: number; // 1..TOTAL_WAVES
+  spawned: number; // monstruos normales ya sacados en esta oleada
+  bossOut: boolean; // el jefe de esta oleada ya apareció
+  breakT: number; // pausa entre oleadas
+  power: number; // objetos de poder recogidos
+  itemCd: number;
   energy: number;
   channel: boolean; // especial "mantenido" activo
   prevHeld: boolean;
@@ -181,7 +206,6 @@ export interface Run {
   coins: number;
   kills: number;
   spawnCd: number;
-  bossDone: boolean;
   phase: Phase;
   nextId: number;
 }
@@ -201,6 +225,12 @@ export function createRun(type: string): Run {
     maxHp,
     hurt: 0,
     atkCd: 0.3,
+    wave: 1,
+    spawned: 0,
+    bossOut: false,
+    breakT: 2,
+    power: 0,
+    itemCd: 4,
     energy: ENERGY_START,
     channel: false,
     prevHeld: false,
@@ -212,7 +242,6 @@ export function createRun(type: string): Run {
     coins: 0,
     kills: 0,
     spawnCd: 0.6,
-    bossDone: false,
     phase: 'playing',
     nextId: 1,
   };
@@ -221,10 +250,16 @@ export function createRun(type: string): Run {
 const rnd = Math.random;
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
-function pickKind(t: number): EnemyKind {
+const waveOf = (run: Run) => WAVES[Math.min(run.wave, TOTAL_WAVES) - 1];
+/** Daño total del Gotchi: tipo × objetos de poder recogidos. */
+export const damageMul = (run: Run) => run.mods.dmg * (1 + run.power * POWER_STEP);
+
+function pickKind(run: Run): EnemyKind {
   const r = rnd();
-  const brute = t < 14 ? 0 : Math.min(0.2, 0.05 + (t - 14) * 0.004);
-  const bat = t < 5 ? 0 : Math.min(0.38, 0.12 + t * 0.005);
+  // Avance global 0..3 (oleada + progreso dentro de ella): más murciélagos y brutos según avanza.
+  const prog = run.wave - 1 + run.spawned / waveOf(run).quota;
+  const brute = prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09);
+  const bat = prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1);
   if (r < brute) return 'brute';
   if (r < brute + bat) return 'bat';
   return 'slime';
@@ -234,8 +269,8 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
   const a = rnd() * Math.PI * 2;
   const r = viewR + 14 + rnd() * 24;
   const def = ENEMIES[kind];
-  // Los enemigos se vuelven algo más duros con el tiempo.
-  const hp = Math.round(def.hp * (1 + run.t / 70));
+  const w = waveOf(run);
+  const hp = Math.round(kind === 'boss' ? w.bossHp : def.hp * w.hpMul);
   run.enemies.push({
     id: run.nextId++,
     kind,
@@ -268,7 +303,7 @@ const ring = (run: Run, r: number, color: string, life = 0.45) => run.fx.push({ 
 /** Especiales de "pulso": un golpe fuerte que gasta de golpe la energía. */
 function firePulse(run: Run, id: SpecialId) {
   const m = run.mods;
-  const S = (v: number) => v * m.dmg;
+  const S = (v: number) => v * damageMul(run);
   switch (id) {
     case 'nova':
       for (const e of enemiesIn(run, 72)) {
@@ -320,7 +355,7 @@ function firePulse(run: Run, id: SpecialId) {
 /** Especiales "mantenidos": efecto continuo mientras haya energía y el botón siga pulsado. */
 function channelStep(run: Run, dt: number) {
   const m = run.mods;
-  const dps = (v: number) => v * m.dmg * dt;
+  const dps = (v: number) => v * damageMul(run) * dt;
   switch (m.special.id) {
     case 'torrent': {
       let best: Enemy | null = null;
@@ -381,15 +416,31 @@ function drop(run: Run, e: Enemy) {
   const at = (kind: PickupKind, value: number, spread = 6) =>
     run.pickups.push({ x: e.x + (rnd() - 0.5) * spread * 2, y: e.y + (rnd() - 0.5) * spread * 2, kind, value, age: 0, fly: false });
   if (e.kind === 'boss') {
-    for (let i = 0; i < 5; i++) at('rupee', 5, 16);
-    at('heart', 30, 10);
-    at('magnet', 0, 10);
+    for (let i = 0; i < 2 + run.wave; i++) at('rupee', 4, 18);
+    at('heart', 40, 12);
+    at('energy', 60, 12);
+    if (run.power < MAX_POWER) at('power', 1, 12);
+    at('magnet', 0, 12);
     return;
   }
-  if (e.kind === 'brute') at('rupee', 5);
-  else if (rnd() < 0.55) at('coin', 1);
-  if (rnd() < 0.04) at('heart', 25);
-  if (rnd() < 0.025) at('magnet', 0);
+  if (e.kind === 'brute') {
+    if (rnd() < 0.6) at('rupee', 2);
+  } else if (rnd() < 0.2) at('coin', 1);
+  if (rnd() < 0.03) at('heart', 20);
+  if (rnd() < 0.03) at('energy', 35);
+  if (rnd() < 0.02) at('magnet', 0);
+  if (run.pickups.length > MAX_PICKUPS) run.pickups.splice(0, run.pickups.length - MAX_PICKUPS);
+}
+
+/** Objeto de ayuda que aparece solo por el mapa, dentro de la zona visible: vida, energía o poder. */
+function spawnItem(run: Run, viewR: number) {
+  const a = rnd() * Math.PI * 2;
+  const r = 40 + rnd() * Math.max(20, viewR * 0.75 - 40);
+  const roll = rnd();
+  let kind: PickupKind = roll < 0.3 ? 'heart' : roll < 0.7 ? 'energy' : 'power';
+  if (kind === 'power' && run.power >= MAX_POWER) kind = 'energy';
+  const value = kind === 'heart' ? 30 : kind === 'energy' ? 50 : 1;
+  run.pickups.push({ x: run.x + Math.cos(a) * r, y: run.y + Math.sin(a) * r, kind, value, age: 0, fly: false });
   if (run.pickups.length > MAX_PICKUPS) run.pickups.splice(0, run.pickups.length - MAX_PICKUPS);
 }
 
@@ -435,15 +486,26 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   run.hurt = Math.max(0, run.hurt - dt);
   if (m.regen > 0) run.hp = Math.min(run.maxHp, run.hp + m.regen * dt);
 
-  // Aparición de enemigos (más rápido cuanto más avanza la partida)
-  run.spawnCd -= dt;
-  if (run.spawnCd <= 0 && run.enemies.length < MAX_ENEMIES) {
-    spawn(run, pickKind(run.t), viewR);
-    run.spawnCd = Math.max(0.3, 1.05 - run.t * 0.0125);
-  }
-  if (!run.bossDone && run.t >= BOSS_AT) {
-    run.bossDone = true;
+  // Oleadas: salen `quota` monstruos (cada vez más rápido) y después el jefe. Entre oleadas hay una pausa.
+  const W = waveOf(run);
+  if (run.breakT > 0) run.breakT -= dt;
+  else if (run.spawned < W.quota) {
+    run.spawnCd -= dt;
+    if (run.spawnCd <= 0 && run.enemies.length < W.maxEnemies) {
+      spawn(run, pickKind(run), viewR);
+      run.spawned++;
+      run.spawnCd = Math.max(0.28, W.interval * (1 - (0.45 * run.spawned) / W.quota));
+    }
+  } else if (!run.bossOut) {
+    run.bossOut = true;
     spawn(run, 'boss', viewR);
+  }
+
+  // Objetos de ayuda por el mapa (vida, energía, poder)
+  run.itemCd -= dt;
+  if (run.itemCd <= 0) {
+    spawnItem(run, viewR);
+    run.itemCd = ITEM_EVERY * (0.7 + rnd() * 0.6);
   }
 
   // Ataque automático al enemigo más cercano
@@ -463,7 +525,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
           vx: ((e.x - run.x) / d) * SHOT_SPEED,
           vy: ((e.y - run.y) / d) * SHOT_SPEED,
           life: BASE_RANGE / SHOT_SPEED + 0.25,
-          dmg: BASE_DAMAGE * m.dmg,
+          dmg: BASE_DAMAGE * damageMul(run),
           pierce: m.pierce,
           hit: [],
         });
@@ -508,7 +570,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       e.y += ((run.y - e.y) / d) * sp * dt;
     }
     if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
-      run.hp -= def.damage * (shield ? 0.15 : 1);
+      run.hp -= def.damage * W.dmgMul * (shield ? 0.15 : 1);
       run.hurt = shield ? 0.25 : 0.55;
       e.hitCd = 0.9;
       // pequeño empujón hacia fuera
@@ -536,6 +598,14 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     run.kills++;
     run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_PER_KILL);
     drop(run, e);
+    if (e.kind === 'boss') {
+      // Jefe caído: siguiente oleada (o victoria si era la última)
+      run.wave++;
+      run.spawned = 0;
+      run.bossOut = false;
+      run.breakT = WAVE_BREAK;
+      run.spawnCd = 0.6;
+    }
   }
   if (dead.length) run.enemies = run.enemies.filter((e) => e.hp > 0);
 
@@ -558,21 +628,28 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       continue;
     }
     if (p.kind === 'coin' || p.kind === 'rupee') run.coins += p.value;
-    else if (p.kind === 'heart') run.hp = Math.min(run.maxHp, run.hp + (run.maxHp * p.value) / 100);
-    else for (const q of run.pickups) q.fly = true; // imán: atrae todo lo que hay en el suelo
+    else if (p.kind === 'heart') {
+      run.hp = Math.min(run.maxHp, run.hp + (run.maxHp * p.value) / 100);
+      ring(run, 18, '#ff6b7d', 0.4);
+    } else if (p.kind === 'energy') {
+      run.energy = Math.min(ENERGY_MAX, run.energy + p.value);
+      ring(run, 18, '#4aa8ff', 0.4);
+    } else if (p.kind === 'power') {
+      run.power = Math.min(MAX_POWER, run.power + p.value);
+      ring(run, 20, '#ff8a2a', 0.5);
+    } else for (const q of run.pickups) q.fly = true; // imán: atrae todo lo que hay en el suelo
   }
   run.pickups = keep;
 
   if (run.hp <= 0) {
     run.hp = 0;
     run.phase = 'lost';
-  } else if (run.t >= RUN_SECONDS) {
-    run.t = RUN_SECONDS;
+  } else if (run.wave > TOTAL_WAVES) {
     run.phase = 'won';
   }
 }
 
-/** Monedas que se lleva el jugador: todas si aguanta el minuto, la mitad si cae. */
+/** Monedas que se lleva el jugador: todas si completa las 3 oleadas, la mitad si cae. */
 export function rewardOf(run: Run): number {
   return run.phase === 'won' ? run.coins : Math.floor(run.coins / 2);
 }

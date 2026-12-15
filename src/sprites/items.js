@@ -165,6 +165,14 @@ const BITMAPS = {
     rows: ['ww...ww', 'rr...rr', 'rr...rr', 'rrr.rrr', '.rrrrr.', '..rrr..'],
     pal: { r: '#e8334a', w: '#e8e8f0' },
   },
+  energy: {
+    rows: ['...##', '..###', '.###.', '#####', '..##.', '.##..', '##...'],
+    pal: { '#': '#4aa8ff' },
+  },
+  power: {
+    rows: ['..#..', '.#o#.', '#ooo#', '.#o#.', '.#o#.', '.###.'],
+    pal: { '#': '#e8601a', o: '#ffb24a' },
+  },
 };
 
 function fromBitmap({ rows, pal, outline = true }) {
