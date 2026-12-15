@@ -263,6 +263,7 @@ export interface Run {
   walk: number;
   hp: number;
   maxHp: number;
+  lvlMul: number; // multiplicador de daño por nivel del Gotchi
   hurt: number;
   atkCd: number;
   wave: number; // 1..TOTAL_WAVES
@@ -292,11 +293,13 @@ export interface Run {
   nextId: number;
 }
 
-export function createRun(type: string): Run {
+export function createRun(type: string, level = 1): Run {
   const mods = modsOf(type);
-  const maxHp = Math.round(BASE_HP * mods.hp);
+  const bonus = 1 + 0.03 * (level - 1); // +3 % de vida y de daño por nivel
+  const maxHp = Math.round(BASE_HP * mods.hp * bonus);
   return {
     mods,
+    lvlMul: bonus,
     t: 0,
     x: 0,
     y: 0,
@@ -340,7 +343,7 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax -
 
 const waveOf = (run: Run) => WAVES[Math.min(run.wave, TOTAL_WAVES) - 1];
 /** Daño total del Gotchi: tipo × objetos de poder recogidos. */
-export const damageMul = (run: Run) => run.mods.dmg * (1 + run.power * POWER_STEP);
+export const damageMul = (run: Run) => run.mods.dmg * run.lvlMul * (1 + run.power * POWER_STEP);
 
 function pickKind(run: Run): EnemyKind {
   const r = rnd();
@@ -1054,6 +1057,12 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
 }
 
 /** Monedas que se lleva el jugador: todas si completa las 3 oleadas, la mitad si cae. */
+/** Experiencia de la expedición: 1 por enemigo, 30 por oleada superada y 50 extra si se completa. */
+export function xpOf(run: Run): number {
+  const waves = run.phase === 'won' ? TOTAL_WAVES : Math.max(0, run.wave - 1);
+  return run.kills + waves * 30 + (run.phase === 'won' ? 50 : 0);
+}
+
 export function rewardOf(run: Run): number {
   return run.phase === 'won' ? run.coins : Math.floor(run.coins / 2);
 }

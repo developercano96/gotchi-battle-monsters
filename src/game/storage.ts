@@ -13,7 +13,9 @@ export function loadPet(): Saved | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as Saved;
-    return data?.pet?.v === 1 ? data : null;
+    if (data?.pet?.v !== 1) return null;
+    if (!Number.isFinite(data.pet.xp)) data.pet.xp = 0; // partidas anteriores a la experiencia
+    return data;
   } catch {
     return null;
   }

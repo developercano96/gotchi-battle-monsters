@@ -35,6 +35,7 @@ import {
   RADIANCE_R,
   RADIANCE_RAMP,
   rewardOf,
+  xpOf,
   SLAM_R,
   STOMP_R,
   stepRun,
@@ -188,9 +189,10 @@ interface Result {
   coins: number;
   kills: number;
   reward: number;
+  xp: number;
 }
 
-export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinish: (coins: number) => void }) {
+export function Expedition({ speciesId, level, onFinish }: { speciesId: number; level: number; onFinish: (coins: number, xp: number) => void }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hpRef = useRef<HTMLDivElement>(null);
@@ -218,7 +220,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
     const wrap = wrapRef.current!;
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d')!;
-    const run = createRun(species.type);
+    const run = createRun(species.type, level);
     runRef.current = run;
     // Audio: se crea desde el gesto del usuario que abrió la expedición; el toque en pantalla lo reanuda si el navegador lo paró.
     if (initAudio()) startMusic();
@@ -829,7 +831,7 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
         finished = true;
         stopMusic();
         play(run.phase === 'won' ? 'win' : 'lose');
-        setResult({ phase: run.phase, coins: run.coins, kills: run.kills, reward: rewardOf(run) });
+        setResult({ phase: run.phase, coins: run.coins, kills: run.kills, reward: rewardOf(run), xp: xpOf(run) });
       }
       raf = requestAnimationFrame(frame);
     };
@@ -964,8 +966,9 @@ export function Expedition({ speciesId, onFinish }: { speciesId: number; onFinis
             <p className="reward">
               <i className="coin" aria-hidden /> +{result.reward}
             </p>
+            <p className="muted">Experiencia: <b>+{result.xp} XP</b></p>
             {result.phase === 'lost' && <p className="muted">Te llevas la mitad por no completar las oleadas.</p>}
-            <button className="btn primary wide" onClick={() => onFinish(result.reward)}>
+            <button className="btn primary wide" onClick={() => onFinish(result.reward, result.xp)}>
               Recoger y volver
             </button>
           </div>

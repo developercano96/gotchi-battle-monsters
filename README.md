@@ -72,3 +72,11 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
   instalada. Vercel Hobby solo permite un cron al día, así que hace falta un cron externo o una cola con retraso (QStash).
 - Expedición: ajustar dificultad y monedas por partida, reequilibrar los precios de la tienda, y que los juguetes den algún bonus en la expedición.
 - Servidor/cuentas y combates (fase 2). Estilo de combate aún por decidir.
+
+## Experiencia y niveles
+
+Cada Gotchi tiene su propia experiencia (si muere o lo cambias, el siguiente empieza en nivel 1). Hasta el nivel 30; pasar de nivel cuesta 40, 60, 80... XP.
+
+- **Cuidados**: comer (+4, golosina +2), jugar (+5), limpiar (+3), medicina (+6), regañar bien (+5), despertarlo descansado (+3). Solo si la acción sale bien.
+- **Expedición**: +1 por enemigo, +30 por oleada superada, +50 por completarla.
+- **Premios**: al subir a un nivel N recibes 10 x N monedas. En la expedición, +3 % de vida y de daño por nivel.

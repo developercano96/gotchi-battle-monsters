@@ -6,6 +6,11 @@ import type { ActionKind, StageAction } from '@/sprites/animator';
 import {
   advance,
   ageLabel,
+  gainXp,
+  levelBonus,
+  levelCoins,
+  levelOf,
+  levelProgress,
   CALL_TEXT,
   canExplore,
   canPlay,
@@ -120,13 +125,25 @@ export function GotchiGame() {
     setSpeed(s);
   };
 
+  /** Si la experiencia ganada hace subir de nivel, paga las monedas de premio y devuelve el aviso. */
+  const levelUp = (before: Pet, after: Pet): string | null => {
+    const a = levelOf(before.xp);
+    const b = levelOf(after.xp);
+    if (b <= a) return null;
+    let coins = 0;
+    for (let l = a + 1; l <= b; l++) coins += levelCoins(l);
+    commitWallet(addCoins(walletRef.current, coins));
+    return `⭐ ¡Nivel ${b}! +${coins} monedas.`;
+  };
+
   /** Aplica una acción al Gotchi y devuelve su resultado (la animación la elige quien llama). */
   const run = (fn: (p: Pet) => ActionResult): ActionResult | null => {
     const cur = petRef.current;
     if (!cur) return null;
     const r = fn(cur);
     if (r.pet !== cur) commit(r.pet);
-    say(r.msg);
+    const up = levelUp(cur, r.pet);
+    say(up ? ` ` : r.msg);
     navigator.vibrate?.(r.ok ? 12 : [30, 40, 30]);
     return r;
   };
@@ -226,10 +243,18 @@ export function GotchiGame() {
     setExploring(true);
   };
 
-  const finishExplore = (coins: number) => {
+  const finishExplore = (coins: number, xp: number) => {
     setExploring(false);
     if (coins > 0) commitWallet(addCoins(walletRef.current, coins));
-    say(coins > 0 ? `¡Vuelve de la expedición con ${coins} monedas!` : 'Vuelve de la expedición con las manos vacías.');
+    const cur = petRef.current;
+    let up: string | null = null;
+    if (cur) {
+      const next = gainXp(cur, xp);
+      if (next !== cur) commit(next);
+      up = levelUp(cur, next);
+    }
+    const base = coins > 0 ? `¡Vuelve de la expedición con ${coins} monedas y ${xp} XP!` : `Vuelve de la expedición con ${xp} XP.`;
+    say(up ? `Con ${base} ${up}` : base);
   };
 
   const hatch = (speciesId?: number) => {
@@ -251,6 +276,7 @@ export function GotchiGame() {
   const type = TYPES[species.type as keyof typeof TYPES];
   const stage = stageOf(pet.ageMs);
   const call = pet.callKind ? CALL_TEXT[pet.callKind] : null;
+  const xpInfo = levelProgress(pet.xp);
 
   const stats = [
     { icon: '🍖', label: 'Comida', v: pet.hunger },
@@ -267,6 +293,11 @@ export function GotchiGame() {
           <div className="name">{species.name}</div>
           <div className="sub">
             {type.emoji} {type.label} · {stage} · {ageLabel(pet.ageMs)}
+          </div>
+          <div className="xp" role="meter" aria-label="Experiencia" aria-valuenow={xpInfo.cur} aria-valuemin={0} aria-valuemax={xpInfo.need || 1}>
+            <b>Nv {xpInfo.lvl}</b>
+            <span className="xp-bar"><i style={{ width: `${xpInfo.frac * 100}%` }} /></span>
+            <small>{xpInfo.need ? `/${xpInfo.need}` : 'MAX'}</small>
           </div>
         </div>
         <div className="top-right">
@@ -388,6 +419,9 @@ export function GotchiGame() {
           </p>
           <ul className="rules">
             <li>
+              ⭐ Nivel {xpInfo.lvl}: +{Math.round((levelBonus(xpInfo.lvl) - 1) * 100)} % de vida y daño. Ganas XP por enemigos y oleadas.
+            </li>
+            <li>
               ⚡ Gasta {EXPEDITION_ENERGY} de energía al salir (te quedarán {Math.max(0, Math.round(pet.energy) - EXPEDITION_ENERGY)}).
             </li>
             <li>
@@ -401,7 +435,7 @@ export function GotchiGame() {
         </Sheet>
       )}
 
-      {exploring && <Expedition speciesId={pet.speciesId} onFinish={finishExplore} />}
+      {exploring && <Expedition speciesId={pet.speciesId} level={levelOf(pet.xp)} onFinish={finishExplore} />}
 
       {modal === 'shop' && (
         <Sheet title="Tienda" onClose={() => setModal(null)}>

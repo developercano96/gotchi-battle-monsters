@@ -32,6 +32,7 @@ export interface Pet {
   callSince: number;
   alive: boolean;
   diedOf: string | null;
+  xp: number; // experiencia total acumulada (el nivel sale de aquí)
 }
 
 export type GameEvent = 'poop' | 'sick' | 'wake' | 'call' | 'mistake' | 'died';
@@ -70,8 +71,48 @@ export function newPet(speciesId?: number): Pet {
     callSince: 0,
     alive: true,
     diedOf: null,
+    xp: 0,
   };
 }
+
+// ───────────── Experiencia y niveles ─────────────
+export const MAX_LEVEL = 30;
+/** Experiencia que cuesta pasar del nivel lvl al siguiente: 40, 60, 80... */
+export const xpToNext = (lvl: number) => 40 + 20 * (lvl - 1);
+/** Experiencia total necesaria para llegar al nivel lvl. */
+export function xpAt(lvl: number) {
+  let n = 0;
+  for (let i = 1; i < lvl; i++) n += xpToNext(i);
+  return n;
+}
+export function levelOf(xp: number) {
+  let lvl = 1;
+  let left = Math.max(0, xp);
+  while (lvl < MAX_LEVEL && left >= xpToNext(lvl)) {
+    left -= xpToNext(lvl);
+    lvl++;
+  }
+  return lvl;
+}
+/** Progreso dentro del nivel actual: experiencia ganada y la que hace falta (0/0 en el nivel máximo). */
+export function levelProgress(xp: number) {
+  const lvl = levelOf(xp);
+  if (lvl >= MAX_LEVEL) return { lvl, cur: 0, need: 0, frac: 1 };
+  const cur = xp - xpAt(lvl);
+  const need = xpToNext(lvl);
+  return { lvl, cur, need, frac: cur / need };
+}
+/** Monedas de premio al alcanzar un nivel. */
+export const levelCoins = (lvl: number) => 10 * lvl;
+/** Bonus de la expedición por nivel: +3 % de vida y de daño por cada nivel por encima del 1. */
+export const levelBonus = (lvl: number) => 1 + 0.03 * (lvl - 1);
+
+/** Suma experiencia a una mascota viva. */
+export function gainXp(p: Pet, amount: number): Pet {
+  return p.alive && amount > 0 ? { ...p, xp: p.xp + Math.round(amount) } : p;
+}
+/** Experiencia que da cada acción del tamagotchi (solo cuando sale bien). */
+const XP = { meal: 4, snack: 2, play: 5, clean: 3, medicine: 6, scold: 5, wake: 3 };
 
 export function stageOf(ageMs: number): Stage {
   if (ageMs < 12 * HOUR) return 'Cría';
@@ -203,7 +244,7 @@ export function feed(p: Pet, food: FoodItem): ActionResult {
   const fat = p.weight >= 16 && food.weight > 0;
   return {
     pet: {
-      ...p,
+      ...gainXp(p, food.kind === 'meal' ? XP.meal : XP.snack),
       hunger: clamp(p.hunger + food.hunger),
       happiness: clamp(p.happiness + food.happiness),
       weight: p.weight + food.weight,
@@ -225,7 +266,7 @@ export function canPlay(p: Pet): string | null {
 export function finishPlay(p: Pet, toy: ToyItem): ActionResult {
   return {
     pet: {
-      ...p,
+      ...gainXp(p, XP.play),
       happiness: clamp(p.happiness + 30 + toy.happiness),
       energy: clamp(p.energy - 12 - toy.energy),
       hunger: clamp(p.hunger - 6),
@@ -256,7 +297,7 @@ export function clean(p: Pet): ActionResult {
   if (!p.alive) return refuse(p, 'Tu Gotchi ya no está...');
   if (p.poop === 0 && p.hygiene >= 95) return refuse(p, 'Ya está limpio.');
   return {
-    pet: { ...p, poop: 0, hygiene: 100, happiness: clamp(p.happiness + (p.poop > 0 ? 4 : 1)) },
+    pet: { ...gainXp(p, XP.clean), poop: 0, hygiene: 100, happiness: clamp(p.happiness + (p.poop > 0 ? 4 : 1)) },
     msg: '¡Todo limpio!',
     ok: true,
   };
@@ -265,7 +306,7 @@ export function clean(p: Pet): ActionResult {
 export function toggleSleep(p: Pet): ActionResult {
   if (!p.alive) return refuse(p, 'Tu Gotchi ya no está...');
   if (p.sleeping) {
-    return { pet: { ...p, sleeping: false }, msg: 'Lo has despertado.', ok: true };
+    return { pet: { ...gainXp(p, p.energy >= 80 ? XP.wake : 0), sleeping: false }, msg: 'Lo has despertado.', ok: true };
   }
   if (p.energy > 85) return refuse(p, 'No tiene sueño todavía.');
   return { pet: { ...p, sleeping: true, callKind: null }, msg: 'Luz apagada. A dormir...', ok: true };
@@ -277,7 +318,7 @@ export function medicine(p: Pet): ActionResult {
     return { pet: { ...p, happiness: clamp(p.happiness - 3) }, msg: 'No está enfermo. ¡Puaj!', ok: false };
   }
   return {
-    pet: { ...p, sick: false, health: clamp(p.health + 20), happiness: clamp(p.happiness - 5) },
+    pet: { ...gainXp(p, XP.medicine), sick: false, health: clamp(p.health + 20), happiness: clamp(p.happiness - 5) },
     msg: 'Medicina tomada. Ya se encuentra mejor.',
     ok: true,
   };
@@ -287,7 +328,7 @@ export function scold(p: Pet): ActionResult {
   if (!p.alive) return refuse(p, 'Tu Gotchi ya no está...');
   if (p.callKind === 'mischief') {
     return {
-      pet: { ...p, discipline: clamp(p.discipline + 20), callKind: null, callSince: p.ageMs },
+      pet: { ...gainXp(p, XP.scold), discipline: clamp(p.discipline + 20), callKind: null, callSince: p.ageMs },
       msg: 'Le has regañado. Ha aprendido la lección.',
       ok: true,
     };
