@@ -33,6 +33,7 @@ export interface Pet {
   alive: boolean;
   diedOf: string | null;
   xp: number; // experiencia total acumulada (el nivel sale de aquí)
+  sleepFrom?: number; // energía que tenía al apagar la luz (para dar XP solo si descansa de verdad)
 }
 
 export type GameEvent = 'poop' | 'sick' | 'wake' | 'call' | 'mistake' | 'died';
@@ -112,7 +113,11 @@ export function gainXp(p: Pet, amount: number): Pet {
   return p.alive && amount > 0 ? { ...p, xp: p.xp + Math.round(amount) } : p;
 }
 /** Experiencia que da cada acción del tamagotchi (solo cuando sale bien). */
-const XP = { meal: 4, snack: 2, play: 5, clean: 3, medicine: 6, scold: 5, wake: 3 };
+const XP = { meal: 4, snack: 2, play: 5, clean: 3, medicine: 6, scold: 5, wake: 4 };
+/** Descansar solo da XP si recupera al menos esta energía entre apagar y encender la luz. */
+const MIN_REST_GAIN = 30;
+/** Jugar con el ánimo (casi) al máximo no da XP. */
+const PLAY_XP_MAX_HAPPINESS = 95;
 
 export function stageOf(ageMs: number): Stage {
   if (ageMs < 12 * HOUR) return 'Cría';
@@ -266,7 +271,7 @@ export function canPlay(p: Pet): string | null {
 export function finishPlay(p: Pet, toy: ToyItem): ActionResult {
   return {
     pet: {
-      ...gainXp(p, XP.play),
+      ...gainXp(p, p.happiness < PLAY_XP_MAX_HAPPINESS ? XP.play : 0),
       happiness: clamp(p.happiness + 30 + toy.happiness),
       energy: clamp(p.energy - 12 - toy.energy),
       hunger: clamp(p.hunger - 6),
@@ -306,10 +311,16 @@ export function clean(p: Pet): ActionResult {
 export function toggleSleep(p: Pet): ActionResult {
   if (!p.alive) return refuse(p, 'Tu Gotchi ya no está...');
   if (p.sleeping) {
-    return { pet: { ...gainXp(p, p.energy >= 80 ? XP.wake : 0), sleeping: false }, msg: 'Lo has despertado.', ok: true };
+    // Solo hay experiencia si de verdad ha descansado (estaba cansado al apagar y ha recuperado energía)
+    const rested = p.energy - (p.sleepFrom ?? p.energy) >= MIN_REST_GAIN;
+    return {
+      pet: { ...gainXp(p, rested ? XP.wake : 0), sleeping: false, sleepFrom: undefined },
+      msg: rested ? 'Se ha despertado descansado.' : 'Lo has despertado.',
+      ok: true,
+    };
   }
   if (p.energy > 85) return refuse(p, 'No tiene sueño todavía.');
-  return { pet: { ...p, sleeping: true, callKind: null }, msg: 'Luz apagada. A dormir...', ok: true };
+  return { pet: { ...p, sleeping: true, callKind: null, sleepFrom: p.energy }, msg: 'Luz apagada. A dormir...', ok: true };
 }
 
 export function medicine(p: Pet): ActionResult {

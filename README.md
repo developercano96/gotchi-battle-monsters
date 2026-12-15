@@ -77,7 +77,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 
 Cada Gotchi tiene su propia experiencia (si muere o lo cambias, el siguiente empieza en nivel 1). Hasta el nivel 30; pasar de nivel cuesta 40, 60, 80... XP.
 
-- **Cuidados**: comer (+4, golosina +2), jugar (+5), limpiar (+3), medicina (+6), regañar bien (+5), despertarlo descansado (+3). Solo si la acción sale bien.
+- **Cuidados**: comer (+4, golosina +2), jugar (+5), limpiar (+3), medicina (+6), regañar bien (+5), despertarlo tras descansar de verdad (+4: debe recuperar al menos 30 de energía entre apagar y encender la luz). Solo si la acción sale bien; jugar con el ánimo al máximo (95 o más) no da XP.
 - **Expedición**: +1 por enemigo, +30 por oleada superada, +50 por completarla.
 - **Premios**: al subir a un nivel N recibes 10 x N monedas. En la expedición, +3 % de vida y de daño por nivel.
 
