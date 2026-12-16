@@ -38,19 +38,9 @@ const writeCreds = (c: Creds) => {
   }
 };
 
+// Ya no hay jugadores anónimos: sin sesión de Google no hay credenciales ni sincronización.
 async function creds(): Promise<Creds | null> {
-  const have = readCreds();
-  if (have) return have;
-  try {
-    const res = await fetch('/api/player', { method: 'POST' });
-    if (!res.ok) return null;
-    const j = (await res.json()) as { playerId: string; secret: string };
-    const c = { playerId: j.playerId, secret: j.secret, rev: 0 };
-    writeCreds(c);
-    return c;
-  } catch {
-    return null;
-  }
+  return readCreds();
 }
 
 const auth = (c: Creds) => ({ Authorization: `Bearer ${c.playerId}.${c.secret}`, 'Content-Type': 'application/json' });
@@ -103,9 +93,18 @@ export async function me(): Promise<Profile | null> {
   if (!c) return { loggedIn: false, email: null, name: null };
   try {
     const res = await fetch('/api/me', { headers: auth(c), cache: 'no-store' });
-    return res.ok ? ((await res.json()) as Profile) : null;
+    if (res.status === 401) {
+      // credenciales que el servidor ya no reconoce: se olvidan
+      try {
+        localStorage.removeItem(KEY);
+      } catch {
+        // nada que hacer
+      }
+      return { loggedIn: false, email: null, name: null };
+    }
+    return res.ok ? ((await res.json()) as Profile) : { loggedIn: true, email: null, name: null };
   } catch {
-    return null;
+    return { loggedIn: true, email: null, name: null }; // sin conexión: se juega con lo guardado
   }
 }
 

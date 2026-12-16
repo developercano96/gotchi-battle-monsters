@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { logout, me, startLogin } from '@/game/cloud';
+import { resetLocalOnce } from '@/game/storage';
 
 /** /login: fuerza el inicio de sesión con Google. Si este dispositivo ya tenía una sesión, la cierra antes. */
 export default function LoginPage() {
@@ -11,6 +12,7 @@ export default function LoginPage() {
     if (once.current) return;
     once.current = true;
     (async () => {
+      resetLocalOnce();
       const p = await me();
       if (p?.loggedIn) {
         setMsg(`Cerrando la sesión anterior (${p.email ?? p.name ?? 'cuenta'})…`);

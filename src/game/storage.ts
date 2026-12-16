@@ -58,6 +58,33 @@ export function loadWallet(): Wallet {
   return newWallet();
 }
 
+const CLOUD_KEY = 'gotchi:cloud:v1';
+const EPOCH_KEY = 'gotchi:epoch';
+const EPOCH = '2026-12-16-cuentas'; // sube este valor para vaciar a la vez el almacenamiento local de todos los dispositivos
+
+/** Borra la partida guardada en este dispositivo (el servidor es la fuente de verdad). */
+export function clearLocalGame() {
+  try {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(ROSTER_KEY);
+    localStorage.removeItem(WALLET_KEY);
+  } catch {
+    // almacenamiento bloqueado: nada que borrar
+  }
+}
+
+/** Reinicio único: la primera vez que un dispositivo abre esta versión se vacía todo lo local (también las credenciales antiguas). */
+export function resetLocalOnce() {
+  try {
+    if (localStorage.getItem(EPOCH_KEY) === EPOCH) return;
+    clearLocalGame();
+    localStorage.removeItem(CLOUD_KEY);
+    localStorage.setItem(EPOCH_KEY, EPOCH);
+  } catch {
+    // almacenamiento bloqueado: nada que borrar
+  }
+}
+
 export function saveWallet(wallet: Wallet) {
   try {
     localStorage.setItem(WALLET_KEY, JSON.stringify(wallet));

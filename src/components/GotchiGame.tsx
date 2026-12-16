@@ -32,7 +32,7 @@ import {
   type Pet,
 } from '@/game/engine';
 import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
-import { loadRoster, loadWallet, saveRoster, saveWallet } from '@/game/storage';
+import { clearLocalGame, loadRoster, loadWallet, resetLocalOnce, saveRoster, saveWallet } from '@/game/storage';
 import { claimLogin, logout, me, pull, push, startLogin, type Profile, type Snapshot } from '@/game/cloud';
 import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS, MAX_GOTCHIS, newEgg, newRoster, type Roster } from '@/game/roster';
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
@@ -114,6 +114,7 @@ export function GotchiGame() {
 
   // Carga inicial: recupera el Gotchi guardado (con el tiempo transcurrido) o crea uno al azar.
   useEffect(() => {
+    resetLocalOnce();
     const saved = loadRoster();
     const now = Date.now();
     lastRef.current = now;
@@ -253,11 +254,13 @@ export function GotchiGame() {
       return;
     }
     void claimLogin(q).then((p) => {
-      if (!p) say('El inicio de sesión ha caducado. Inténtalo de nuevo.');
-      else {
-        setProfile(p);
-        syncedRef.current = false; // vuelve a comparar con la nube de la cuenta (gana lo más reciente)
-        say(`✅ Sesión iniciada como ${p.name ?? p.email ?? 'tu cuenta'}.`);
+      if (!p) {
+        say('El inicio de sesión ha caducado. Inténtalo de nuevo.');
+        void done();
+      } else {
+        // La partida vive en la cuenta: se vacía lo local y se recarga para cargar la de esta cuenta desde el servidor
+        clearLocalGame();
+        window.location.reload();
       }
     });
   }, [say]);
@@ -277,10 +280,8 @@ export function GotchiGame() {
   const doLogout = async () => {
     await flush();
     await logout();
-    setProfile({ loggedIn: false, email: null, name: null });
-    syncedRef.current = false;
-    setModal(null);
-    say('Sesión cerrada. Tu partida sigue en este dispositivo.');
+    clearLocalGame(); // la partida queda en la cuenta, no en este dispositivo
+    window.location.reload();
   };
 
   const changeSpeed = (s: number) => {
@@ -458,7 +459,18 @@ export function GotchiGame() {
     if (petRef.current) commit({ ...petRef.current, ...patch });
   };
 
-  if (!pet) return <main className="app loading">Cargando…</main>;
+  if (!pet || !profile) return <main className="app loading">Cargando…</main>;
+  if (!profile.loggedIn) {
+    return (
+      <main className="app loading" style={{ flexDirection: 'column', gap: 16, padding: 24, textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>Gotchi Battle Monsters</h1>
+        <p>Inicia sesión para jugar. Tus Gotchis (hasta {MAX_GOTCHIS}), monedas y niveles se guardan en tu cuenta.</p>
+        <button className="btn google wide" onClick={doLogin} disabled={loginBusy}>
+          {loginBusy ? 'Conectando…' : 'Continuar con Google'}
+        </button>
+      </main>
+    );
+  }
 
   const species = speciesOf(pet.speciesId);
   const type = TYPES[species.type as keyof typeof TYPES];
@@ -619,7 +631,7 @@ export function GotchiGame() {
                 Sesión iniciada como <b>{profile.name ?? profile.email}</b>
                 {profile.name && profile.email ? <span className="muted"> ({profile.email})</span> : null}.
               </p>
-              <p className="muted">Tu progreso (Gotchis, huevos, monedas y niveles) se guarda en la nube y puedes seguirlo desde cualquier dispositivo iniciando sesión con la misma cuenta.</p>
+              <p className="muted">Tu progreso (hasta {MAX_GOTCHIS} Gotchis o huevos, monedas y niveles) se guarda en tu cuenta y puedes seguirlo desde cualquier dispositivo iniciando sesión con la misma cuenta.</p>
               <button className="btn ghost wide" onClick={doLogout}>
                 Cerrar sesión en este dispositivo
               </button>
