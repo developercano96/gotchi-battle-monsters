@@ -26,10 +26,8 @@ export function shadeSprite(w: number, h: number, pixels: Px): Px {
       if (!p || luma(p) < OUTLINE_LUMA || luma(p) > 700) continue;
       let k = 0;
       if (edge(x, y - 1)) k += 0.3;
-      else if (edge(x, y - 2)) k += 0.12;
       if (edge(x - 1, y)) k += 0.14;
       if (edge(x, y + 1)) k -= 0.3;
-      else if (edge(x, y + 2)) k -= 0.12;
       if (edge(x + 1, y)) k -= 0.16;
       if (k) out[y * w + x] = mixWith(p, Math.max(-0.38, Math.min(0.42, k)));
     }

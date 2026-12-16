@@ -449,8 +449,10 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
             shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8 * (1 - Math.min(1, lift / 14) * 0.3));
             if (boss) glow(ctx, sx(e.x), sy(e.y + r * 0.6 - h * 0.5 - lift), w * 0.75, ['#ff5a5a', '#b06af0', '#ff8a2a'][boss - 1], 0.2 + Math.sin(run.t * 4 + boss) * 0.06);
             // Cuerpo vivo: el slime se ensancha al aplastarse, las alas baten, el bruto y el golem se balancean al andar.
-            const ww = e.kind === 'bat' || boss === 2 ? w * (1 + wob * 0.13) : e.kind === 'slime' || (boss === 1 && e.ai === 'chase') ? w * (1 - wob * 0.05) : w;
-            const lean = e.kind === 'brute' || boss === 3 ? Math.sin(run.t * 5 + e.id) * 0.05 : 0;
+            // Tamaños en píxeles enteros y sin rotar: así el pixel art se mantiene nítido.
+            const ww = Math.round(e.kind === 'bat' || boss === 2 ? w * (1 + wob * 0.13) : e.kind === 'slime' || (boss === 1 && e.ai === 'chase') ? w * (1 - wob * 0.05) : w);
+            h = Math.round(h);
+            const lean = 0;
             const body = e.flash > 0 ? im.flash : im.c;
             if (lean) {
               ctx.save();
