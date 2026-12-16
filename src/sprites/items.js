@@ -223,39 +223,86 @@ const BITMAPS = {
   },
 };
 
-// ───────────── Enemigos de los mapas difíciles (mismas formas base con otra piel + algunos nuevos) ─────────────
-const skin = (id, pal, rows) => ({ rows: rows ?? BITMAPS[id].rows, pal: { ...BITMAPS[id].pal, ...pal } });
+// ───────────── Enemigos propios de cada mapa (formas nuevas, no pieles de los de la Pradera) ─────────────
 Object.assign(BITMAPS, {
-  // Cripta Maldita
-  ghost: {
-    rows: ['....####....', '..########..', '.##########.', '.#wk####wk#.', '.#wk####wk#.', '############', '############', '############', '##.##.##.##.'],
-    pal: { '#': '#c4d4f8', w: '#ffffff', k: '#2a2a4a' },
+  // ── Cripta Maldita ──
+  // Espectro: capucha con ojos verdes y jirones; se vuelve intangible
+  wraith: {
+    rows: sym(['...###', '..####', '.#####', '.#kkk#', '.#kgk#', '.#kkk#', '######', '######', '#d####', '######', '##.##.', '#..#..']),
+    pal: { '#': '#b4c4ee', d: '#8091cc', k: '#161a33', g: '#7dffb0' },
   },
-  batBone: skin('bat', { '#': '#e4e0c8', d: '#8f8a70', r: '#5aff9a' }),
-  bruteBone: skin('brute', { '#': '#d8d4bc', d: '#8f8a70', l: '#f2efdc', y: '#5aff9a' }),
-  necro: {
-    rows: ['...####...', '..######..', '.########.', '.##kkkk##.', '.##g##g##.', '.##kkkk##.', '.########.', '##########', '##########', '##d####d##', '##########', '.dd....dd.'],
-    pal: { '#': '#6a3aa8', d: '#3d1f66', k: '#1b1030', g: '#7dff7d' },
+  // Esqueleto: calavera, costillas y piernas; se vuelve a montar una vez
+  skeleton: {
+    rows: ['..#####..', '.#######.', '.#k###k#.', '.#kg#gk#.', '.#######.', '..#.#.#..', '...###...', '.#######.', '#.#d#d#.#', '#.#####.#', '..#d#d#..', '..#####..', '.##...##.', '.#.....#.'],
+    pal: { '#': '#e8e4cc', d: '#a39f84', k: '#1b1b2f', g: '#5aff9a' },
   },
-  boss1c: skin('boss1', { '#': '#8fbf7a', d: '#4d6e3f', y: '#e8e4d0' }),
-  boss2c: skin('boss2', { '#': '#5a6a9a', d: '#2a3560', p: '#8affc8', r: '#7dff7d' }),
-  boss3c: skin('boss3', { '#': '#d8d4bc', d: '#8f8a70', l: '#f2efdc', o: '#5aff9a', y: '#5aff9a' }),
-  // Volcán Infernal
-  magma: skin('slime', { '#': '#ff7a2a', d: '#a8340d', w: '#ffe070', k: '#2a0a05' }),
-  batFire: skin('bat', { '#': '#d8481a', d: '#7a1f0a', r: '#ffe070' }),
-  bruteAsh: skin('brute', { '#': '#3c3640', d: '#1f1b22', l: '#6a5f6e', y: '#ff6a1a' }),
-  ember: {
-    rows: ['...y..y...', '..yo..oy..', '.rooooooo.', 'rookoookor', 'roooooooor', 'rrooyyoorr', '.rrooooor.', '..rrrrrr..'],
-    pal: { r: '#c43a10', o: '#ff8a2a', y: '#ffd23f', k: '#2a0a05' },
+  // Pila de huesos: lo que deja el esqueleto mientras se recompone
+  bonepile: {
+    rows: ['...###....', '..#k#k#...', '..#####.#.', '#.#.#.#.##', '##########', '#d######d#'],
+    pal: { '#': '#e8e4cc', d: '#a39f84', k: '#1b1b2f' },
   },
-  boss1l: skin('boss1', { '#': '#ff6a1a', d: '#a8340d', w: '#fff0a0', k: '#2a0a05', y: '#ffd23f' }, [
-    'yy........yy',
-    '.yy......yy.',
-    '..yyyyyyyy..',
-    ...BITMAPS.boss1.rows.slice(2),
-  ]),
-  boss2l: skin('boss2', { '#': '#b02a2a', d: '#5a0f0f', p: '#ff7a2a', r: '#ffe070' }),
-  boss3l: skin('boss3', { '#': '#5a2a1f', d: '#2a1410', l: '#ff7a2a', o: '#ffd23f', y: '#ffd23f' }),
+  // Nigromante: túnica morada con cuernos; invoca calaveras
+  necromancer: {
+    rows: sym(['.#...#', '.##.##', '.#####', '.#kkk#', '.#kgk#', '.#kkk#', '######', '#d####', '######', '#d#d##', '######', '#.#.#.']),
+    pal: { '#': '#5b2f9a', d: '#35186a', k: '#0f0818', g: '#7dff7d' },
+  },
+  // Calavera voladora: la invoca el nigromante
+  skull: {
+    rows: ['.#####.', '#######', '#k###k#', '#kg#gk#', '#######', '.#.#.#.'],
+    pal: { '#': '#e8e4cc', k: '#1b1b2f', g: '#5aff9a' },
+  },
+  // Sepulturero: sombrero, abrigo pardo; aplasta con la pala
+  digger: {
+    rows: sym(['...dddd', '..ddddd', '.dddddd', '.##yk##', '.######', '#######', 'ddd####', '#d#####', '#######', '.######', '.##..##', '.##..##']),
+    pal: { '#': '#6b5a46', d: '#3f3326', y: '#ffd23f', k: '#1b1b2f' },
+  },
+  // Jefes de la Cripta
+  boss1c: {
+    rows: sym(['.......###', '.....#####', '....######', '...####www', '..#####wwk', '..#####www', '.#########', '.#dd#kkkkk', '##d##ykyky', '###d######', '##########', '#d.##.##.#', '..g...g..g']),
+    pal: { '#': '#7fa35a', d: '#44602f', w: '#f4f0d8', k: '#1b1b2f', y: '#d8c860', g: '#b8ff6a' },
+  },
+  boss2c: {
+    rows: sym(['...y...y.y', '...yyyyyyy', '...#######', '...#kgk###', '...#######', '....#k#k#k', '..pppp####', '.pdpp#k#k#', '.pdppp####', 'pdpppp###g', 'pdppppp###', 'pdpppppppp', '.d.pp.pp.p', '..d.p.p.p.']),
+    pal: { '#': '#e8e4d0', p: '#4a3a8a', d: '#2a1f5a', g: '#7dff9a', k: '#14101f', y: '#ffd23f' },
+  },
+  boss3c: {
+    rows: sym(['.#.......#', '.##.....##', '..########', '..#kkg####', '..########', '..#k#k#k#k', 'ddd#######', 'dd##k#k#k#', '.d####oogg', '.d########', '..###..###', '..ddd..ddd']),
+    pal: { '#': '#e2dcc2', d: '#9a9478', k: '#1b1b2f', g: '#5aff9a', o: '#c8ffd8' },
+  },
+  // ── Volcán Infernal ──
+  // Salamandra: deja un rastro de fuego al correr
+  lizard: {
+    rows: sym(['..y..y', '.#####', '#wk###', '######', '#d#d##', '######', '.#####', '##.##.', '#..#..']),
+    pal: { '#': '#e8541a', d: '#8a2208', w: '#ffe070', k: '#2a0a05', y: '#ffd23f' },
+  },
+  // Bomba de magma: roca agrietada con mecha; explota al llegar a ti
+  bomb: {
+    rows: sym(['.....y', '.....d', '..####', '.#####', '#r#r##', '######', '#r####', '######', '.#####', '..####']),
+    pal: { '#': '#4a3c38', d: '#1f1816', r: '#ff6a1a', y: '#ffd23f' },
+  },
+  // Diablillo: alas y cuernos; lanza bolas de fuego en parábola (mortero)
+  imp: {
+    rows: sym(['#.....', '##..##', '.#####', '.#y###', '.#####', 'w.####', 'ww.###', 'wd.###', '.w####', '..#.#.']),
+    pal: { '#': '#c0361e', d: '#7a1c0c', w: '#6a1208', y: '#ffe070', k: '#2a0a05' },
+  },
+  // Berserker: demonio corpulento con cuernos; embiste y se enfurece
+  berserker: {
+    rows: sym(['#.....#', '##...##', '.######', '.#y####', '.######', '.###kkk', '.######', 'ddd####', 'd######', '#####oo', '#######', '.##..##', '.##..##']),
+    pal: { '#': '#8a2a1a', d: '#4a120a', y: '#ffe070', k: '#12080a', o: '#ff8a2a' },
+  },
+  // Jefes del Volcán
+  boss1l: {
+    rows: sym(['##........', '.##.....##', '.#########', '.#kyyk####', '.#########', '.#kkkkoooo', '##########', 'ddd#o##o#o', 'dd########', 'd##o####o#', 'dd########', '.####..###', '.ddd...ddd']),
+    pal: { '#': '#52302a', d: '#2a1612', k: '#12080a', y: '#ffe070', o: '#ff7a1a' },
+  },
+  boss2l: {
+    rows: sym(['h.......hh', 'hh.....hhh', '.hh#######', '..h#kyy###', '...#######', '...##kkk##', 'ww.#######', 'www.######', 'wwwd######', 'wwwwd##ooo', '.wwwwd#ooo', '..wwwdd###', '...ww.d###', '....w..d##']),
+    pal: { '#': '#9a1f2a', d: '#4a0a12', h: '#2a1018', w: '#5a1f3a', y: '#ffe070', k: '#14060a', o: '#ffb02a' },
+  },
+  boss3l: {
+    rows: sym(['...y..y.yy', '...yoyyoyo', '..########', '..#kyyk###', '..########', '.ddd######', 'dddd##oooo', 'ddd###oyyo', 'dd####oooo', '.d########', '..###..###', '..ddd..ddd']),
+    pal: { '#': '#e8541a', d: '#3a1a12', k: '#12080a', y: '#ffd23f', o: '#fff0a0' },
+  },
 });
 
 function fromBitmap({ rows, pal, outline = true }) {

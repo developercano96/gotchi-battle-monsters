@@ -11,7 +11,19 @@ export interface WaveDef {
 }
 
 export type MapId = 'normal' | 'dificil' | 'extremo';
-export type EnemyArtKind = 'slime' | 'bat' | 'brute' | 'spitter';
+
+/**
+ * Todos los tipos de enemigo, cada uno con su propia mecánica.
+ * Pradera: slime, bat, brute. Cripta: wraith, skeleton, necro, skull, digger. Volcán: lizard, bomb, imp, berserker.
+ */
+export type EnemyKind = 'slime' | 'bat' | 'brute' | 'wraith' | 'skeleton' | 'necro' | 'skull' | 'digger' | 'lizard' | 'bomb' | 'imp' | 'berserker' | 'boss';
+
+/** Un tipo del plantel del mapa: sale con probabilidad `p` (sube desde `from` = avance 0..3 de la expedición). El resto son el `filler`. */
+export interface SpawnDef {
+  kind: EnemyKind;
+  from: number;
+  p: number;
+}
 
 /** Peligro del escenario: círculos que se marcan cerca del Gotchi y estallan al cabo de `delay` segundos. */
 export interface HazardDef {
@@ -34,14 +46,14 @@ export interface MapDef {
   xpMul: number; // multiplica la experiencia ganada
   waves: WaveDef[];
   bossNames: string[];
-  enemyNames: Record<EnemyArtKind, string>;
+  enemyNames: Partial<Record<EnemyKind, string>>;
   speedMul: number; // velocidad de los enemigos
-  /** Reparto de enemigos: factor sobre la curva normal de murciélagos y brutos, y probabilidad máxima de lanzadores. */
-  spawn: { bat: number; brute: number; spitter: number };
-  spitterFan: number; // proyectiles por disparo de los lanzadores
+  /** Plantel propio del mapa; null = el reparto clásico de la Pradera (slime, murciélago, bruto). */
+  roster: SpawnDef[] | null;
+  filler: EnemyKind; // el enemigo básico que rellena el resto
   hazard: HazardDef | null;
   ground: MapId; // juego de baldosas del suelo
-  art: Record<EnemyArtKind, string> & { boss: string[] }; // ids de sprites
+  art: Partial<Record<Exclude<EnemyKind, 'boss'>, string>> & { boss: string[] }; // ids de sprites
   bossAura: string[];
   music: MapId;
   accent: string; // color del botón del menú
@@ -63,13 +75,13 @@ export const MAPS: Record<MapId, MapDef> = {
       { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.2, bossHp: 800, maxEnemies: 52 },
     ],
     bossNames: ['Rey Slime', 'Conde Vampiro', 'Golem de Obsidiana'],
-    enemyNames: { slime: 'Slime', bat: 'Murciélago', brute: 'Bruto', spitter: 'Lanzador' },
+    enemyNames: { slime: 'Slime', bat: 'Murciélago', brute: 'Bruto' },
     speedMul: 1,
-    spawn: { bat: 1, brute: 1, spitter: 0 },
-    spitterFan: 1,
+    roster: null,
+    filler: 'slime',
     hazard: null,
     ground: 'normal',
-    art: { slime: 'slime', bat: 'bat', brute: 'brute', spitter: 'necro', boss: ['boss1', 'boss2', 'boss3'] },
+    art: { slime: 'slime', bat: 'bat', brute: 'brute', boss: ['boss1', 'boss2', 'boss3'] },
     bossAura: ['#ff5a5a', '#b06af0', '#ff8a2a'],
     music: 'normal',
     accent: '#5fcf5f',
@@ -78,7 +90,7 @@ export const MAPS: Record<MapId, MapDef> = {
     id: 'dificil',
     name: 'Cripta Maldita',
     emoji: '🪦',
-    blurb: 'De noche entre tumbas: espectros, nigromantes que disparan y maldiciones que estallan bajo tus pies.',
+    blurb: 'De noche entre tumbas: espectros que se vuelven intangibles, esqueletos que reviven y nigromantes que invocan.',
     stars: 2,
     recLevel: 8,
     coinMul: 1.8,
@@ -89,14 +101,18 @@ export const MAPS: Record<MapId, MapDef> = {
       { quota: 115, interval: 0.55, hpMul: 2.9, dmgMul: 1.65, bossHp: 1700, maxEnemies: 60 },
     ],
     bossNames: ['Abominación Podrida', 'Lich Nocturno', 'Coloso de Huesos'],
-    enemyNames: { slime: 'Espectro', bat: 'Murciélago de hueso', brute: 'Esqueleto bruto', spitter: 'Nigromante' },
-    speedMul: 1.12,
-    spawn: { bat: 1.2, brute: 1.3, spitter: 0.16 },
-    spitterFan: 1,
+    enemyNames: { wraith: 'Espectro', skeleton: 'Esqueleto', necro: 'Nigromante', skull: 'Calavera', digger: 'Sepulturero' },
+    speedMul: 1.1,
+    roster: [
+      { kind: 'skeleton', from: 0, p: 0.3 },
+      { kind: 'necro', from: 0.3, p: 0.1 },
+      { kind: 'digger', from: 0.6, p: 0.12 },
+    ],
+    filler: 'wraith',
     hazard: { kind: 'curse', every: 4.2, delay: 1.5, r: 26, dmg: 14, count: 1 },
     ground: 'dificil',
-    art: { slime: 'ghost', bat: 'batBone', brute: 'bruteBone', spitter: 'necro', boss: ['boss1c', 'boss2c', 'boss3c'] },
-    bossAura: ['#7dff9a', '#8a6af0', '#e8e4d0'],
+    art: { wraith: 'wraith', skeleton: 'skeleton', necro: 'necromancer', skull: 'skull', digger: 'digger', boss: ['boss1c', 'boss2c', 'boss3c'] },
+    bossAura: ['#9aff6a', '#8a6af0', '#e8e4d0'],
     music: 'dificil',
     accent: '#8a6af0',
   },
@@ -104,7 +120,7 @@ export const MAPS: Record<MapId, MapDef> = {
     id: 'extremo',
     name: 'Volcán Infernal',
     emoji: '🌋',
-    blurb: 'Lava y ceniza: demonios rápidos, brasas que disparan en abanico y una lluvia de meteoritos.',
+    blurb: 'Lava y ceniza: salamandras que dejan fuego, bombas vivientes, diablillos con mortero y berserkers que embisten.',
     stars: 3,
     recLevel: 15,
     coinMul: 3,
@@ -115,13 +131,17 @@ export const MAPS: Record<MapId, MapDef> = {
       { quota: 140, interval: 0.5, hpMul: 4.4, dmgMul: 2.2, bossHp: 3200, maxEnemies: 66 },
     ],
     bossNames: ['Behemot de Lava', 'Archidemonio', 'Titán de Magma'],
-    enemyNames: { slime: 'Magma', bat: 'Murciélago ígneo', brute: 'Demonio de ceniza', spitter: 'Brasa lanzadora' },
-    speedMul: 1.25,
-    spawn: { bat: 1.5, brute: 1.5, spitter: 0.2 },
-    spitterFan: 3,
+    enemyNames: { lizard: 'Salamandra', bomb: 'Bomba de magma', imp: 'Diablillo', berserker: 'Berserker' },
+    speedMul: 1.15,
+    roster: [
+      { kind: 'bomb', from: 0, p: 0.2 },
+      { kind: 'imp', from: 0.2, p: 0.12 },
+      { kind: 'berserker', from: 0.5, p: 0.14 },
+    ],
+    filler: 'lizard',
     hazard: { kind: 'meteor', every: 2.6, delay: 1.2, r: 32, dmg: 20, count: 2 },
     ground: 'extremo',
-    art: { slime: 'magma', bat: 'batFire', brute: 'bruteAsh', spitter: 'ember', boss: ['boss1l', 'boss2l', 'boss3l'] },
+    art: { lizard: 'lizard', bomb: 'bomb', imp: 'imp', berserker: 'berserker', boss: ['boss1l', 'boss2l', 'boss3l'] },
     bossAura: ['#ff7a2a', '#ff3a3a', '#ffd23f'],
     music: 'extremo',
     accent: '#ff5a2a',

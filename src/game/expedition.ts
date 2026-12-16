@@ -1,10 +1,10 @@
 // Lógica pura del minijuego "Expedición": arena 2D infinita vista desde arriba. El Gotchi se mueve
 // con un joystick y ataca solo al enemigo más cercano; los enemigos sueltan monedas y objetos.
 // Sin React ni canvas: `stepRun` avanza la simulación y el componente solo la dibuja.
-import { MAPS, type MapDef, type MapId, type WaveDef } from './maps';
+import { MAPS, type EnemyKind, type MapDef, type MapId, type WaveDef } from './maps';
 import type { ShotKind } from './shotArt';
 
-export type { WaveDef };
+export type { WaveDef, EnemyKind };
 
 export const PLAYER_SPEED = 72; // px de juego por segundo
 export const PLAYER_R = 8;
@@ -30,7 +30,6 @@ const ITEM_EVERY = 7; // cada cuántos segundos aparece un objeto de ayuda en el
 const POWER_STEP = 0.12; // +12 % de daño por cada objeto de poder
 export const MAX_POWER = 8;
 
-export type EnemyKind = 'slime' | 'bat' | 'brute' | 'spitter' | 'boss';
 export type PickupKind = 'coin' | 'rupee' | 'heart' | 'magnet' | 'energy' | 'power';
 
 interface EnemyDef {
@@ -43,7 +42,17 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   slime: { hp: 20, speed: 28, damage: 5, radius: 9 },
   bat: { hp: 12, speed: 52, damage: 5, radius: 8 },
   brute: { hp: 60, speed: 19, damage: 12, radius: 11 },
-  spitter: { hp: 34, speed: 26, damage: 4, radius: 9 }, // dispara de lejos y mantiene la distancia
+  // Cripta Maldita
+  wraith: { hp: 22, speed: 24, damage: 6, radius: 9 }, // alterna sólido / intangible (y entonces va el doble de rápido)
+  skeleton: { hp: 40, speed: 26, damage: 8, radius: 9 }, // al caer se queda en una pila de huesos y se vuelve a montar una vez
+  necro: { hp: 34, speed: 24, damage: 4, radius: 9 }, // mantiene la distancia e invoca calaveras
+  skull: { hp: 8, speed: 58, damage: 4, radius: 6 }, // la invoca el nigromante: rápida y frágil
+  digger: { hp: 95, speed: 21, damage: 10, radius: 11 }, // lento; si te acercas, aplasta un círculo a su alrededor
+  // Volcán Infernal
+  lizard: { hp: 26, speed: 42, damage: 5, radius: 8 }, // veloz; deja un rastro de fuego en el suelo
+  bomb: { hp: 30, speed: 30, damage: 4, radius: 9 }, // al llegar cerca se enciende y explota
+  imp: { hp: 28, speed: 26, damage: 4, radius: 8 }, // lanza bolas de fuego en parábola (mortero) que dejan lava
+  berserker: { hp: 85, speed: 23, damage: 12, radius: 11 }, // embiste en línea recta y se enfurece al perder vida
   boss: { hp: 320, speed: 17, damage: 20, radius: 21 },
 };
 
@@ -188,7 +197,11 @@ export interface Enemy {
   variant: number; // jefes: 1..3 según la oleada (0 en el resto)
   vineCd: number; // espera hasta poder recibir otro golpe de rama
   // Inteligencia: máquina de estados sencilla (ver `enemyMove`)
-  ai: 'chase' | 'wind' | 'dash' | 'leap' | 'rest'; // perseguir, preparar ataque, embestir, saltar, recuperarse
+  // perseguir, preparar ataque, embestir, saltar, recuperarse; y de los mapas nuevos: intangible, encenderse, desaparecer
+  ai: 'chase' | 'wind' | 'dash' | 'leap' | 'rest' | 'phase' | 'arm' | 'blink';
+  n: number; // contador libre de cada tipo (ataques seguidos, fase del jefe, rastro...)
+  revived: boolean; // el esqueleto ya se volvió a montar una vez
+  hpLock: number; // vida congelada mientras es intangible (los golpes recibidos se anulan)
   aiT: number; // tiempo que queda en el estado actual
   aiMax: number; // duración total del estado (para dibujar el aviso)
   cd: number; // espera hasta el próximo ataque
@@ -223,7 +236,27 @@ export interface Zone {
   dx?: number; // dirección fija de avance (solo fuego), decidida al lanzarla
   dy?: number;
 }
-/** Impacto marcado en el suelo (maldición o meteorito): estalla cuando `t` llega a `max`. */
+/** Charco que sigue haciendo daño un rato (ácido de la Cripta, lava del Volcán). */
+export interface Pool {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  life: number;
+  dmg: number;
+  tick: number; // cuenta atrás hasta el siguiente golpe al jugador
+  kind: 'acid' | 'lava';
+}
+/** Pila de huesos de un esqueleto caído: cuando `t` llega a 0 se vuelve a montar. */
+export interface Grave {
+  x: number;
+  y: number;
+  t: number;
+  max: number;
+  hp: number;
+  maxHp: number;
+}
+/** Impacto marcado en el suelo: estalla cuando `t` llega a `max` y, si lleva `pool`, deja un charco. */
 export interface Hazard {
   x: number;
   y: number;
@@ -231,7 +264,8 @@ export interface Hazard {
   t: number;
   max: number;
   dmg: number;
-  kind: 'curse' | 'meteor';
+  kind: 'curse' | 'meteor' | 'shell' | 'acid' | 'bone';
+  pool?: { kind: Pool['kind']; life: number; r: number };
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -272,6 +306,8 @@ export interface Run {
   map: MapDef;
   hazards: Hazard[];
   hazCd: number;
+  pools: Pool[];
+  graves: Grave[];
   mods: TypeMods;
   t: number;
   x: number;
@@ -320,6 +356,8 @@ export function createRun(type: string, level = 1, mapId: MapId = 'normal'): Run
     map,
     hazards: [],
     hazCd: 5,
+    pools: [],
+    graves: [],
     mods,
     lvlMul: bonus,
     t: 0,
@@ -370,29 +408,36 @@ export const damageMul = (run: Run) => run.mods.dmg * run.lvlMul * (1 + run.powe
 
 function pickKind(run: Run): EnemyKind {
   const r = rnd();
-  const sp = run.map.spawn;
-  // Avance global (oleada + progreso dentro de ella): más murciélagos y brutos según avanza.
+  // Avance global (oleada + progreso dentro de ella): los tipos más duros van saliendo según avanza.
   const prog = run.wave - 1 + run.spawned / waveOf(run).quota;
-  const brute = (prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09)) * sp.brute;
-  const bat = (prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1)) * sp.bat;
-  const spit = sp.spitter && prog >= 0.2 ? Math.min(sp.spitter, 0.05 + (prog - 0.2) * 0.07) : 0;
-  if (r < spit) return 'spitter';
-  if (r < spit + brute) return 'brute';
-  if (r < spit + brute + bat) return 'bat';
+  const roster = run.map.roster;
+  if (roster) {
+    // Plantel del mapa: cada tipo sube de 40 % a 100 % de su probabilidad durante la unidad de avance siguiente a `from`.
+    let acc = 0;
+    for (const s of roster) {
+      if (prog < s.from) continue;
+      acc += s.p * Math.min(1, 0.4 + (prog - s.from) * 0.6);
+      if (r < acc) return s.kind;
+    }
+    return run.map.filler;
+  }
+  const brute = prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09);
+  const bat = prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1);
+  if (r < brute) return 'brute';
+  if (r < brute + bat) return 'bat';
   return 'slime';
 }
 
-function spawn(run: Run, kind: EnemyKind, viewR: number) {
-  const a = rnd() * Math.PI * 2;
-  const r = viewR + 14 + rnd() * 24;
+/** Crea un enemigo en (x, y). Los jefes y los enemigos normales escalan con la oleada. */
+function makeEnemy(run: Run, kind: EnemyKind, x: number, y: number): Enemy {
   const def = ENEMIES[kind];
   const w = waveOf(run);
   const hp = Math.round(kind === 'boss' ? w.bossHp : def.hp * w.hpMul);
-  run.enemies.push({
+  const e: Enemy = {
     id: run.nextId++,
     kind,
-    x: run.x + Math.cos(a) * r,
-    y: run.y + Math.sin(a) * r,
+    x,
+    y,
     hp,
     maxHp: hp,
     hitCd: 0,
@@ -402,9 +447,12 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     variant: kind === 'boss' ? Math.min(run.wave, totalWaves(run), 3) : 0,
     vineCd: 0,
     ai: 'chase',
-    aiT: kind === 'bat' ? 1 + rnd() * 1.5 : kind === 'spitter' ? 1 + rnd() * 1.2 : 0,
+    n: 0,
+    revived: false,
+    hpLock: 0,
+    aiT: kind === 'bat' ? 1 + rnd() * 1.5 : kind === 'wraith' ? 1.5 + rnd() * 1.8 : 0,
     aiMax: 1,
-    cd: kind === 'boss' ? 2 + rnd() : 0,
+    cd: kind === 'boss' ? 2 + rnd() : kind === 'necro' || kind === 'imp' ? 1.5 + rnd() * 2 : kind === 'berserker' || kind === 'digger' ? 1 + rnd() * 1.5 : 0,
     auraCd: 0,
     locked: false,
     dx: 0,
@@ -412,8 +460,46 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     tx: 0,
     ty: 0,
     side: rnd() < 0.5 ? 1 : -1,
-  });
+  };
+  run.enemies.push(e);
+  return e;
 }
+
+function spawn(run: Run, kind: EnemyKind, viewR: number) {
+  const a = rnd() * Math.PI * 2;
+  const r = viewR + 14 + rnd() * 24;
+  return makeEnemy(run, kind, run.x + Math.cos(a) * r, run.y + Math.sin(a) * r);
+}
+
+/** Solo para la sala de pruebas: coloca `n` enemigos del tipo dado a unos 100 px del Gotchi. */
+export function debugSpawn(run: Run, kind: EnemyKind, n: number) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2;
+    makeEnemy(run, kind, run.x + Math.cos(a) * (95 + rnd() * 30), run.y + Math.sin(a) * (95 + rnd() * 30));
+  }
+}
+
+/** Invoca refuerzos junto a (x, y) sin pasarse del tope de enemigos de la oleada. */
+function summon(run: Run, kind: EnemyKind, n: number, x: number, y: number, spread = 16) {
+  const room = waveOf(run).maxEnemies + 10 - run.enemies.length;
+  for (let i = 0; i < Math.min(n, room); i++) {
+    const a = rnd() * Math.PI * 2;
+    makeEnemy(run, kind, x + Math.cos(a) * spread, y + Math.sin(a) * spread);
+  }
+}
+
+/** Marca un impacto en el suelo (se ve en el mapa y estalla tras `delay` segundos). */
+function mark(run: Run, kind: Hazard['kind'], x: number, y: number, r: number, delay: number, dmg: number, pool?: Hazard['pool']) {
+  run.hazards.push({ x, y, r, t: 0, max: delay, dmg, kind, pool });
+  if (run.hazards.length > 24) run.hazards.splice(0, run.hazards.length - 24);
+}
+/** Charco que sigue dañando un rato. */
+function pool(run: Run, kind: Pool['kind'], x: number, y: number, r: number, life: number, dmg: number) {
+  run.pools.push({ x, y, r, t: 0, life, dmg, tick: 0.2, kind });
+  if (run.pools.length > 40) run.pools.splice(0, run.pools.length - 40);
+}
+/** Enemigos que ahora mismo no se pueden dañar (intangibles). */
+const ghost = (e: Enemy) => (e.kind === 'wraith' && e.ai === 'phase') || (e.kind === 'boss' && e.ai === 'blink');
 
 // ───────────── Inteligencia de enemigos y jefes ─────────────
 
@@ -423,6 +509,11 @@ const BAT_LOCK = 0.28; // desde aquí (segundos antes de salir) la dirección ya
 export const SLAM_R = 38; // aplastón del Rey Slime
 export const STOMP_R = 74; // pisotón del Golem
 export const AURA_R = 48; // aura que quema al Golem cerca
+export const DIG_R = 38; // aplastón del Sepulturero
+export const BOMB_R = 36; // explosión de la bomba de magma
+export const IMP_R = 24; // impacto del mortero del diablillo
+const BERS_DASH = 215; // carga del berserker
+const BEH_DASH = 190; // carga del Behemot de Lava
 const ESHOT_SPEED = 88;
 
 const emit = (run: Run, name: string) => {
@@ -448,6 +539,309 @@ function shootAt(run: Run, e: Enemy, dmg: number, spread: number, n: number, col
   for (let i = 0; i < n; i++) {
     const a = base + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
     run.eshots.push({ x: e.x, y: e.y - 4, vx: Math.cos(a) * ESHOT_SPEED, vy: Math.sin(a) * ESHOT_SPEED, life: 3.6, dmg, color });
+  }
+}
+
+function shoot(run: Run, x: number, y: number, ang: number, dmg: number, color: string, speed = ESHOT_SPEED) {
+  run.eshots.push({ x, y: y - 4, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, life: 3.8, dmg, color });
+  if (run.eshots.length > 160) run.eshots.splice(0, run.eshots.length - 160);
+}
+/** Anillo de `n` proyectiles repartidos alrededor del enemigo. */
+function ringShots(run: Run, e: Enemy, n: number, dmg: number, color: string, off = 0, speed = ESHOT_SPEED) {
+  emit(run, 'eshot');
+  for (let i = 0; i < n; i++) shoot(run, e.x, e.y, off + (i * Math.PI * 2) / n, dmg, color, speed);
+}
+
+interface MoveCtx {
+  ux: number;
+  uy: number;
+  still: { vx: number; vy: number };
+  chase: { vx: number; vy: number };
+  slow: number;
+}
+
+/**
+ * Jefes de la Cripta y del Volcán (uno por oleada, `e.variant` 1..3):
+ * - Cripta 1, Abominación Podrida: escupe charcos de ácido que se quedan en el suelo; a media vida deja ácido al andar.
+ * - Cripta 2, Lich Nocturno: se desvanece (intangible), reaparece cerca y lanza un anillo de proyectiles; enfurecido, invoca calaveras.
+ * - Cripta 3, Coloso de Huesos: lluvia de huesos marcada en el suelo; al 66 % y al 33 % ruge: anillo de proyectiles y esqueletos.
+ * - Volcán 1, Behemot de Lava: carga en línea recta y al parar golpea el suelo con una onda de proyectiles; enfurecido encadena dos cargas.
+ * - Volcán 2, Archidemonio: alterna una espiral de proyectiles con una hilera de meteoritos hacia ti.
+ * - Volcán 3, Titán de Magma: aura que quema, charcos de lava en anillo a su alrededor y, a media vida, estalla e invoca bombas.
+ */
+function newBossMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: WaveDef, shield: boolean, c: MoveCtx) {
+  const { ux, uy, still, chase, slow } = c;
+  const rage = e.hp < e.maxHp * 0.5;
+  const TAU = Math.PI * 2;
+  const crypt = run.map.id === 'dificil';
+  const kite = (near: number, far: number, speed: number) => {
+    if (rnd() < dt * 0.3) e.side = -e.side;
+    if (d < near) return { vx: -ux * speed * 1.2, vy: -uy * speed * 1.2 };
+    if (d > far) return { vx: ux * speed, vy: uy * speed };
+    return { vx: -uy * e.side * speed * 0.8, vy: ux * e.side * speed * 0.8 };
+  };
+
+  if (crypt && e.variant === 1) {
+    if (rage) {
+      e.n -= dt;
+      if (e.n <= 0) {
+        pool(run, 'acid', e.x, e.y, 13, 4, 5 * W.dmgMul);
+        e.n = 0.55;
+      }
+    }
+    if (e.ai === 'wind') {
+      e.flash = 0.06;
+      if (e.aiT <= 0) {
+        const n = rage ? 5 : 3;
+        for (let i = 0; i < n; i++) {
+          const a = rnd() * TAU;
+          const r = i === 0 ? 0 : 30 + rnd() * 55;
+          mark(run, 'acid', run.x + Math.cos(a) * r, run.y + Math.sin(a) * r, 24, 1, 10 * W.dmgMul, { kind: 'acid', life: 5, r: 22 });
+        }
+        emit(run, 'eshot');
+        e.ai = 'chase';
+        e.cd = rage ? 2.4 : 3.4;
+      }
+      return still;
+    }
+    if (e.cd <= 0 && d < 300) {
+      e.ai = 'wind';
+      e.aiT = e.aiMax = 0.8;
+      emit(run, 'windup');
+      return still;
+    }
+    return chase;
+  }
+
+  if (crypt && e.variant === 2) {
+    switch (e.ai) {
+      case 'blink': // desvanecido: intangible hasta reaparecer cerca del jugador
+        e.flash = 0;
+        if (e.aiT <= 0) {
+          const a = rnd() * TAU;
+          const r = 85 + rnd() * 35;
+          e.x = run.x + Math.cos(a) * r;
+          e.y = run.y + Math.sin(a) * r;
+          e.ai = 'wind';
+          e.aiT = e.aiMax = 0.65;
+          emit(run, 'windup');
+        }
+        return still;
+      case 'wind':
+        e.flash = e.aiT < 0.3 ? 0.06 : 0;
+        if (e.aiT <= 0) {
+          ringShots(run, e, rage ? 16 : 11, 8 * W.dmgMul, '#7dff9a', rnd() * TAU);
+          if (rage) summon(run, 'skull', 2, e.x, e.y, 12);
+          e.ai = 'chase';
+          e.cd = rage ? 2.2 : 3.2;
+        }
+        return still;
+      default:
+        if (e.cd <= 0) {
+          e.ai = 'blink';
+          e.aiT = 0.7;
+          e.hpLock = e.hp;
+          emit(run, 'dash');
+          return still;
+        }
+        return kite(100, 150, 34 * slow);
+    }
+  }
+
+  if (crypt && e.variant === 3) {
+    const stage = e.hp < e.maxHp * 0.33 ? 2 : e.hp < e.maxHp * 0.66 ? 1 : 0;
+    switch (e.ai) {
+      case 'arm': // rugido: anillo de proyectiles y esqueletos nuevos
+        e.flash = 0.06;
+        if (e.aiT <= 0) {
+          ringShots(run, e, 14, 8 * W.dmgMul, '#c8ffd8', rnd() * TAU, 80);
+          summon(run, 'skeleton', 3, e.x, e.y, 28);
+          run.fx.push({ kind: 'ring', x: e.x, y: e.y, r: 70, t: 0, life: 0.5, color: '#c8ffd8' });
+          emit(run, 'slam');
+          e.ai = 'chase';
+          e.cd = 2;
+        }
+        return still;
+      case 'wind': // lluvia de huesos marcada en el suelo alrededor del jugador
+        if (e.aiT <= 0) {
+          const n = 4 + e.n * 2;
+          const off = rnd() * TAU;
+          mark(run, 'bone', run.x, run.y, 22, 1.25, 11 * W.dmgMul);
+          for (let i = 0; i < n; i++) {
+            const a = off + (i * TAU) / n;
+            const r = 45 + rnd() * 35;
+            mark(run, 'bone', run.x + Math.cos(a) * r, run.y + Math.sin(a) * r, 22, 1.25 + (i % 2) * 0.2, 11 * W.dmgMul);
+          }
+          e.ai = 'chase';
+          e.cd = 4.2 - e.n * 0.6;
+        }
+        return still;
+      default:
+        if (stage > e.n) {
+          e.n = stage;
+          e.ai = 'arm';
+          e.aiT = e.aiMax = 1;
+          emit(run, 'windup');
+          return still;
+        }
+        if (e.cd <= 0) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = 0.6;
+          emit(run, 'windup');
+          return still;
+        }
+        return { vx: chase.vx * 0.9, vy: chase.vy * 0.9 };
+    }
+  }
+
+  if (!crypt && e.variant === 1) {
+    switch (e.ai) {
+      case 'wind': // se prepara y fija la dirección de la carga
+        e.flash = e.aiT < 0.3 ? 0.05 : 0;
+        if (!e.locked && e.aiT <= 0.4) {
+          e.locked = true;
+          e.dx = ux;
+          e.dy = uy;
+        }
+        if (e.aiT <= 0) {
+          e.ai = 'dash';
+          e.aiT = 0.65;
+          emit(run, 'dash');
+        }
+        return still;
+      case 'dash':
+        if (e.aiT <= 0) {
+          slam(run, e.x, e.y, 44, 16 * W.dmgMul, '#ff6a1a', shield);
+          ringShots(run, e, 10, 7 * W.dmgMul, '#ff8a2a', rnd() * TAU, 95);
+          if (e.n > 0) {
+            e.n--;
+            e.ai = 'wind';
+            e.aiT = e.aiMax = 0.55;
+            e.locked = false;
+          } else {
+            e.ai = 'rest';
+            e.aiT = 1.1;
+          }
+        }
+        return { vx: e.dx * BEH_DASH * slow, vy: e.dy * BEH_DASH * slow };
+      case 'rest':
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.cd = 2.8;
+        }
+        return still;
+      default:
+        if (e.cd <= 0 && d < 270) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = 0.9;
+          e.locked = false;
+          e.n = rage ? 1 : 0; // enfurecido: encadena una segunda carga
+          emit(run, 'windup');
+          return still;
+        }
+        return chase;
+    }
+  }
+
+  if (!crypt && e.variant === 2) {
+    switch (e.ai) {
+      case 'arm': // espiral de proyectiles mientras gira
+        if (e.auraCd <= 0) {
+          const ang = e.n * 0.55;
+          const arms = rage ? 2 : 1;
+          for (let k = 0; k < arms; k++) shoot(run, e.x, e.y, ang + k * Math.PI, 7 * W.dmgMul, '#ff8a2a', 92);
+          e.n++;
+          e.auraCd = 0.11;
+          if (e.n % 3 === 0) emit(run, 'eshot');
+        }
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.cd = 2.4;
+        }
+        return still;
+      case 'wind': // hilera de meteoritos desde él hacia ti
+        e.flash = e.aiT < 0.3 ? 0.06 : 0;
+        if (e.aiT <= 0) {
+          const base = Math.atan2(run.y - e.y, run.x - e.x);
+          const lines = rage ? [-0.4, 0, 0.4] : [0];
+          for (const off of lines) {
+            for (let i = 0; i < 6; i++) {
+              const dd = 30 + i * 30;
+              const a = base + off;
+              mark(run, 'shell', e.x + Math.cos(a) * dd, e.y + Math.sin(a) * dd, 28, 0.9 + i * 0.12, 13 * W.dmgMul, { kind: 'lava', life: 2.5, r: 18 });
+            }
+          }
+          emit(run, 'slam');
+          e.ai = 'chase';
+          e.cd = 2.4;
+        }
+        return still;
+      default:
+        if (e.cd <= 0) {
+          e.tx = 1 - e.tx; // alterna espiral y meteoritos
+          if (e.tx) {
+            e.ai = 'arm';
+            e.aiT = e.aiMax = 2.6;
+            e.auraCd = 0;
+            e.n = 0;
+          } else {
+            e.ai = 'wind';
+            e.aiT = e.aiMax = 0.8;
+          }
+          emit(run, 'windup');
+          return still;
+        }
+        return kite(105, 155, 36 * slow);
+    }
+  }
+
+  // Volcán 3, Titán de Magma
+  if (d < AURA_R + PLAYER_R && e.auraCd <= 0 && damagePlayer(run, 7 * W.dmgMul, shield, 0.35)) e.auraCd = 0.5;
+  switch (e.ai) {
+    case 'wind': // erupción: charcos de lava en anillo a su alrededor (y uno donde estás)
+      if (e.aiT <= 0) {
+        const n = rage ? 8 : 6;
+        const off = rnd() * TAU;
+        for (let i = 0; i < n; i++) {
+          const a = off + (i * TAU) / n;
+          mark(run, 'shell', e.x + Math.cos(a) * 70, e.y + Math.sin(a) * 70, 24, 0.9, 12 * W.dmgMul, { kind: 'lava', life: 6, r: 26 });
+        }
+        mark(run, 'shell', run.x, run.y, 24, 0.9, 12 * W.dmgMul, { kind: 'lava', life: 6, r: 26 });
+        emit(run, 'slam');
+        e.ai = 'rest';
+        e.aiT = 0.9;
+      }
+      return still;
+    case 'arm': // a media vida estalla: onda de choque e invoca bombas de magma
+      e.flash = Math.floor(run.t * 12) % 2 ? 0.05 : 0;
+      if (e.aiT <= 0) {
+        slam(run, e.x, e.y, 64, 16 * W.dmgMul, '#ff6a1a', shield);
+        summon(run, 'bomb', 3, e.x, e.y, 34);
+        e.ai = 'rest';
+        e.aiT = 0.9;
+      }
+      return still;
+    case 'rest':
+      if (e.aiT <= 0) {
+        e.ai = 'chase';
+        e.cd = 4.2;
+      }
+      return still;
+    default:
+      if (!e.revived && rage) {
+        e.revived = true;
+        e.ai = 'arm';
+        e.aiT = e.aiMax = 1.1;
+        emit(run, 'windup');
+        return still;
+      }
+      if (e.cd <= 0 && d < 230) {
+        e.ai = 'wind';
+        e.aiT = e.aiMax = 0.9;
+        emit(run, 'windup');
+        return still;
+      }
+      return chase;
   }
 }
 
@@ -512,28 +906,185 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
     }
   }
 
-  if (e.kind === 'spitter') {
-    // Se queda a media distancia, apunta un instante (aviso) y dispara; si te acercas, retrocede.
-    if (e.ai === 'wind') {
-      e.flash = e.aiT < 0.25 ? 0.05 : 0;
+  // ───── Cripta Maldita ─────
+  if (e.kind === 'wraith') {
+    // Espectro: sólido y lento un rato; después se vuelve intangible (no se le puede dañar) y se lanza al doble de velocidad.
+    if (e.ai === 'phase') {
       if (e.aiT <= 0) {
-        shootAt(run, e, 7 * W.dmgMul, 0.34, run.map.spitterFan, run.map.id === 'extremo' ? '#ff8a2a' : '#b06af0');
         e.ai = 'chase';
-        e.cd = 2.6 + rnd() * 1.2;
+        e.aiT = 2.4 + rnd() * 1.6;
+      }
+      return { vx: chase.vx * 2.1, vy: chase.vy * 2.1 };
+    }
+    if (e.aiT <= 0) {
+      e.ai = 'phase';
+      e.aiT = 1.5;
+      e.hpLock = e.hp;
+      emit(run, 'windup');
+    }
+    return { vx: chase.vx * 0.85, vy: chase.vy * 0.85 };
+  }
+
+  if (e.kind === 'skeleton') return chase; // el truco del esqueleto está en `reviveOrKill`
+
+  if (e.kind === 'skull') {
+    // Calavera: vuela en zigzag hacia ti
+    const w = Math.sin(run.t * 6 + e.id) * 0.8;
+    return { vx: (ux - uy * w) * sp, vy: (uy + ux * w) * sp };
+  }
+
+  if (e.kind === 'necro') {
+    // Nigromante: mantiene la distancia y, de vez en cuando, se concentra (parpadea) e invoca calaveras.
+    if (e.ai === 'wind') {
+      e.flash = e.aiT < 0.35 ? 0.05 : 0;
+      if (e.aiT <= 0) {
+        summon(run, 'skull', run.wave >= 3 ? 3 : 2, e.x, e.y, 14);
+        emit(run, 'dash');
+        e.ai = 'chase';
+        e.cd = 6 + rnd() * 2.5;
       }
       return still;
     }
-    if (e.cd <= 0 && d < 190) {
+    if (e.cd <= 0 && d < 240 && run.enemies.filter((o) => o.kind === 'skull').length < 9) {
       e.ai = 'wind';
-      e.aiT = e.aiMax = 0.55;
+      e.aiT = e.aiMax = 0.9;
       emit(run, 'windup');
       return still;
     }
     if (rnd() < dt * 0.3) e.side = -e.side;
-    if (d < 85) return { vx: -ux * sp * 1.3, vy: -uy * sp * 1.3 };
-    if (d > 135) return chase;
+    if (d < 95) return { vx: -ux * sp * 1.4, vy: -uy * sp * 1.4 };
+    if (d > 150) return chase;
     return { vx: -uy * e.side * sp * 0.7, vy: ux * e.side * sp * 0.7 };
   }
+
+  if (e.kind === 'digger') {
+    // Sepulturero: lento y resistente; si te pegas a él alza la pala y aplasta un círculo a su alrededor.
+    if (e.ai === 'wind') {
+      if (e.aiT <= 0) {
+        e.ai = 'rest';
+        e.aiT = 0.7;
+        slam(run, e.x, e.y, DIG_R, 13 * W.dmgMul, '#b8a070', shield);
+      }
+      return still;
+    }
+    if (e.ai === 'rest') {
+      if (e.aiT <= 0) {
+        e.ai = 'chase';
+        e.cd = 3 + rnd() * 1.5;
+      }
+      return still;
+    }
+    if (e.cd <= 0 && d < DIG_R + 26) {
+      e.ai = 'wind';
+      e.aiT = e.aiMax = 0.8;
+      emit(run, 'windup');
+      return still;
+    }
+    return chase;
+  }
+
+  // ───── Volcán Infernal ─────
+  if (e.kind === 'lizard') {
+    // Salamandra: corre en zigzag y deja un rastro de lava que sigue quemando.
+    if (e.cd <= 0 && d < 280) {
+      pool(run, 'lava', e.x, e.y, 8, 2.6, 3 * W.dmgMul);
+      e.cd = 0.3;
+    }
+    const w = Math.sin(run.t * 4 + e.id) * 0.45;
+    return { vx: (ux - uy * w) * sp, vy: (uy + ux * w) * sp };
+  }
+
+  if (e.kind === 'bomb') {
+    // Bomba de magma: al llegar cerca se enciende (parpadea) y estalla. Si la matas encendida, también estalla.
+    if (e.ai === 'arm') {
+      e.flash = Math.floor(run.t * 14) % 2 ? 0.05 : 0;
+      if (e.aiT <= 0) {
+        slam(run, e.x, e.y, BOMB_R, 15 * W.dmgMul, '#ff7a1a', shield);
+        pool(run, 'lava', e.x, e.y, 16, 2.2, 3 * W.dmgMul);
+        e.hp = 0;
+      }
+      return { vx: chase.vx * 0.4, vy: chase.vy * 0.4 };
+    }
+    if (d < 64) {
+      e.ai = 'arm';
+      e.aiT = e.aiMax = 0.95;
+      emit(run, 'windup');
+    }
+    return chase;
+  }
+
+  if (e.kind === 'imp') {
+    // Diablillo: flota a distancia y lanza bolas de fuego en parábola al lugar donde estás; cada una deja lava.
+    if (e.ai === 'wind') {
+      e.flash = e.aiT < 0.25 ? 0.05 : 0;
+      if (e.aiT <= 0) {
+        const n = run.wave >= 2 ? 2 : 1;
+        for (let i = 0; i < n; i++) {
+          const jx = i === 0 ? 0 : (rnd() - 0.5) * 90;
+          const jy = i === 0 ? 0 : (rnd() - 0.5) * 90;
+          mark(run, 'shell', run.x + jx, run.y + jy, IMP_R, 1.1, 9 * W.dmgMul, { kind: 'lava', life: 3.2, r: 20 });
+        }
+        emit(run, 'eshot');
+        e.ai = 'chase';
+        e.cd = 3.4 + rnd() * 1.4;
+      }
+      return still;
+    }
+    if (e.cd <= 0 && d < 250) {
+      e.ai = 'wind';
+      e.aiT = e.aiMax = 0.6;
+      emit(run, 'windup');
+      return still;
+    }
+    if (rnd() < dt * 0.3) e.side = -e.side;
+    if (d < 90) return { vx: -ux * sp * 1.4, vy: -uy * sp * 1.4 };
+    if (d > 155) return chase;
+    return { vx: -uy * e.side * sp * 0.7, vy: ux * e.side * sp * 0.7 };
+  }
+
+  if (e.kind === 'berserker') {
+    // Berserker: carga con aviso (línea roja) en línea recta, queda aturdido al terminar y se enfurece a media vida.
+    const rage = e.hp < e.maxHp * 0.5;
+    switch (e.ai) {
+      case 'wind':
+        e.flash = e.aiT < 0.3 ? 0.04 : 0;
+        if (!e.locked && e.aiT <= 0.32) {
+          e.locked = true;
+          e.dx = ux;
+          e.dy = uy;
+        }
+        if (e.aiT <= 0) {
+          e.ai = 'dash';
+          e.aiT = 0.55;
+          emit(run, 'dash');
+        }
+        return still;
+      case 'dash':
+        if (e.aiT <= 0) {
+          e.ai = 'rest';
+          e.aiT = rage ? 0.8 : 1.3;
+        }
+        return { vx: e.dx * BERS_DASH * slow, vy: e.dy * BERS_DASH * slow };
+      case 'rest':
+        if (e.aiT <= 0) {
+          e.ai = 'chase';
+          e.cd = rage ? 1.6 : 2.8;
+        }
+        return still;
+      default:
+        if (e.cd <= 0 && d < 175) {
+          e.ai = 'wind';
+          e.aiT = e.aiMax = rage ? 0.7 : 0.95;
+          e.locked = false;
+          emit(run, 'windup');
+          return still;
+        }
+        return rage ? { vx: chase.vx * 1.4, vy: chase.vy * 1.4 } : chase;
+    }
+  }
+
+  // Jefes de la Cripta y del Volcán: cada uno con su propia mecánica (los de la Pradera siguen abajo)
+  if (e.kind === 'boss' && run.map.id !== 'normal') return newBossMove(run, e, dt, d, sp, W, shield, { ux, uy, still, chase, slow });
 
   if (e.kind === 'boss' && e.variant === 1) {
     switch (e.ai) {
@@ -858,6 +1409,49 @@ const shield0 = (run: Run) => run.channel && run.mods.special.id === 'shell';
 
 /** Peligro del mapa: marca círculos cerca del Gotchi (esquivables) y los hace estallar. */
 function hazardStep(run: Run, dt: number, shield: boolean) {
+  // Charcos (ácido, lava): dañan a quien se queda dentro
+  for (const p of run.pools) {
+    p.t += dt;
+    p.tick -= dt;
+    if (p.tick <= 0) {
+      p.tick = 0.4;
+      if (dist(p.x, p.y, run.x, run.y) <= p.r + PLAYER_R * 0.4) damagePlayer(run, p.dmg, shield, 0.35);
+    }
+  }
+  run.pools = run.pools.filter((p) => p.t < p.life);
+  // Pilas de huesos: el esqueleto se vuelve a montar
+  for (const g of run.graves) g.t += dt;
+  const risen = run.graves.filter((g) => g.t >= g.max);
+  if (risen.length) {
+    run.graves = run.graves.filter((g) => g.t < g.max);
+    for (const g of risen) {
+      const sk = makeEnemy(run, 'skeleton', g.x, g.y);
+      sk.revived = true;
+      sk.maxHp = g.maxHp;
+      sk.hp = g.hp;
+      emit(run, 'windup');
+    }
+  }
+
+  // Impactos marcados (de enemigos y jefes): estallan al cumplirse su tiempo
+  const live: Hazard[] = [];
+  for (const h of run.hazards) {
+    if (h.kind === 'curse' || h.kind === 'meteor') {
+      live.push(h);
+      continue;
+    }
+    h.t += dt;
+    if (h.t < h.max) {
+      live.push(h);
+      continue;
+    }
+    run.fx.push({ kind: 'ring', x: h.x, y: h.y, r: h.r, t: 0, life: 0.45, color: h.kind === 'acid' ? '#9aff6a' : h.kind === 'bone' ? '#e8e4d0' : '#ff8a2a' });
+    emit(run, 'slam');
+    if (dist(h.x, h.y, run.x, run.y) <= h.r + PLAYER_R * 0.5) damagePlayer(run, h.dmg, shield, 0.6);
+    if (h.pool) pool(run, h.pool.kind, h.x, h.y, h.pool.r, h.pool.life, h.dmg * 0.3);
+  }
+  run.hazards = live;
+
   const hz = run.map.hazard;
   if (!hz) return;
   run.hazCd -= dt;
@@ -873,6 +1467,7 @@ function hazardStep(run: Run, dt: number, shield: boolean) {
     if (run.hazards.length > 12) run.hazards.splice(0, run.hazards.length - 12);
   }
   for (const h of run.hazards) {
+    if (h.kind !== 'curse' && h.kind !== 'meteor') continue; // los demás ya se han avanzado arriba
     h.t += dt;
     if (h.t >= h.max) {
       run.fx.push({ kind: 'ring', x: h.x, y: h.y, r: h.r, t: 0, life: 0.45, color: h.kind === 'meteor' ? '#ff8a2a' : '#8a6af0' });
@@ -894,7 +1489,8 @@ function drop(run: Run, e: Enemy) {
     at('magnet', 0, 12);
     return;
   }
-  if (e.kind === 'brute' || e.kind === 'spitter') {
+  if (e.kind === 'skull') return; // la invocación no suelta nada
+  if (e.kind === 'brute' || e.kind === 'digger' || e.kind === 'berserker' || e.kind === 'necro' || e.kind === 'imp') {
     if (rnd() < 0.6) at('rupee', 2);
   } else if (rnd() < 0.2) at('coin', 1);
   if (rnd() < 0.03) at('heart', 20);
@@ -993,7 +1589,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   if (run.atkCd <= 0 && run.enemies.length) {
     const targets = run.enemies
       .map((e) => ({ e, d: dist(e.x, e.y, run.x, run.y) }))
-      .filter((o) => o.d <= BASE_RANGE)
+      .filter((o) => o.d <= BASE_RANGE && !ghost(o.e))
       .sort((a, b) => a.d - b.d)
       .slice(0, m.multi);
     if (targets.length) {
@@ -1038,7 +1634,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     s.rot += (Math.hypot(s.vx, s.vy) * dt) / s.r;
     for (const e of run.enemies) {
       if (s.life <= 0) break;
-      if (e.hp <= 0 || s.hit.includes(e.id)) continue;
+      if (e.hp <= 0 || s.hit.includes(e.id) || ghost(e)) continue;
       if (dist(e.x, e.y - 4, s.x, s.y) > ENEMIES[e.kind].radius + s.r) continue;
       s.hit.push(e.id);
       e.hp -= s.dmg;
@@ -1059,6 +1655,10 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     e.hitCd = Math.max(0, e.hitCd - dt);
     e.slowT = Math.max(0, e.slowT - dt);
     e.freeze = Math.max(0, e.freeze - dt);
+    if (ghost(e)) {
+      e.hp = e.hpLock; // intangible: cualquier daño recibido este fotograma se anula
+      e.flash = 0;
+    }
     const d = dist(e.x, e.y, run.x, run.y) || 1;
     const sp = def.speed * run.map.speedMul * (e.slowT > 0 ? 1 - m.slow : 1);
     if (e.freeze <= 0) {
@@ -1067,7 +1667,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       e.y += mv.vy * dt;
     }
     if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
-      run.hp -= def.damage * W.dmgMul * (e.ai === 'dash' ? 1.4 : 1) * (shield ? 0.15 : 1);
+      run.hp -= def.damage * W.dmgMul * (e.ai === 'dash' || e.ai === 'phase' ? 1.4 : 1) * (shield ? 0.15 : 1);
       emit(run, 'hurt');
       run.hurt = shield ? 0.25 : 0.55;
       e.hitCd = 0.9;
@@ -1101,6 +1701,18 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   }
   const dead = run.enemies.filter((e) => e.hp <= 0);
   for (const e of dead) {
+    if (e.kind === 'skeleton' && !e.revived) {
+      // Se queda en una pila de huesos y se vuelve a montar con parte de la vida (no cuenta como baja todavía)
+      const hp = Math.max(1, Math.round(e.maxHp * 0.45));
+      run.graves.push({ x: e.x, y: e.y, t: 0, max: 2.6, hp, maxHp: e.maxHp });
+      continue;
+    }
+    if (e.kind === 'bomb' && e.ai === 'arm' && e.aiT > 0) {
+      // Matarla encendida no la desactiva: estalla igualmente
+      slam(run, e.x, e.y, BOMB_R, 15 * W.dmgMul, '#ff7a1a', shield);
+      pool(run, 'lava', e.x, e.y, 16, 2.2, 3 * W.dmgMul);
+    }
+    if (e.kind === 'skull') continue; // las invocaciones no cuentan como bajas ni dan energía
     run.kills++;
     emit(run, 'kill');
     // Las zarzas matan en masa: mientras están activas, cada muerte devuelve solo un tercio de energía

@@ -27,6 +27,7 @@ import {
 import {
   createRun,
   damageMul,
+  debugSpawn,
   DRAIN_R,
   ENEMIES,
   ENERGY_MAX,
@@ -34,6 +35,8 @@ import {
   modsOf,
   PLAYER_R,
   AURA_R,
+  BOMB_R,
+  DIG_R,
   GUST_HALF_W,
   RADIANCE_R,
   RADIANCE_RAMP,
@@ -62,7 +65,7 @@ interface Img {
 
 const TILE = 16;
 const JOY_RADIUS = 46; // px de pantalla que hay que arrastrar para ir a tope
-const ENEMY_SCALE: Record<EnemyKind, number> = { slime: 2, bat: 2, brute: 2, spitter: 2, boss: 3 };
+const ENEMY_SCALE: Record<EnemyKind, number> = { slime: 2, bat: 2, brute: 2, wraith: 2, skeleton: 2, necro: 2, skull: 2, digger: 2, lizard: 2, bomb: 2, imp: 2, berserker: 2, boss: 3 };
 
 // ───────────── Preparación de imágenes ─────────────
 
@@ -281,13 +284,27 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
       run.breakT = 0;
     }
 
+    // Sala de pruebas: ?fuerza=wraith,bomb:3 coloca enemigos de esos tipos (n por defecto 2) y retrasa la oleada normal.
+    const force = new URLSearchParams(window.location.search).get('fuerza');
+    if (force) {
+      run.breakT = 9999;
+      for (const part of force.split(',')) {
+        const [kind, n] = part.split(':');
+        if (kind in ENEMIES) debugSpawn(run, kind as EnemyKind, Number(n) || 2);
+      }
+    }
+
     // Imágenes
     const raw = drawCreature(speciesOf(speciesId)) as { pixels: Px };
     const t = trim(SIZE, SIZE, raw.pixels);
     const half = halve(t.w, t.h, t.pixels);
     const player = makeImg(half.w, half.h, half.pixels);
     const bossImgs = map.art.boss.map((id) => enemyArt(id));
-    const enemyImg: Record<EnemyKind, Img> = { slime: enemyArt(map.art.slime), bat: enemyArt(map.art.bat), brute: enemyArt(map.art.brute), spitter: enemyArt(map.art.spitter), boss: bossImgs[0] };
+    // Sprites de los enemigos de este mapa (el resto de tipos no aparece aquí)
+    const enemyImg: Partial<Record<EnemyKind, Img>> = { boss: bossImgs[0] };
+    for (const [k, id] of Object.entries(map.art)) if (k !== 'boss' && typeof id === 'string') enemyImg[k as EnemyKind] = enemyArt(id);
+    // Pila de huesos que deja el esqueleto al caer (solo en la Cripta)
+    const boneImg = map.id === 'dificil' ? enemyArt('bonepile') : null;
     const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet'), energy: artImg('energy'), power: artImg('power') };
     const HALO: Partial<Record<string, string>> = { heart: '#ff6b7d', energy: '#4aa8ff', power: '#ff8a2a' };
     const tiles = makeTiles(map.ground);
@@ -443,9 +460,56 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
         ctx.stroke();
         ctx.globalAlpha = 1;
       };
+      // Charcos de ácido y lava (en el suelo, bajo todo lo demás)
+      for (const pl of run.pools) {
+        const fade = Math.min(1, (pl.life - pl.t) / 0.8);
+        const acid = pl.kind === 'acid';
+        const x = sx(pl.x);
+        const y = sy(pl.y);
+        ctx.globalAlpha = 0.5 * fade;
+        ctx.fillStyle = acid ? '#3f7a26' : '#8a2208';
+        ctx.beginPath();
+        ctx.ellipse(x, y, pl.r, pl.r * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.85 * fade;
+        ctx.fillStyle = acid ? '#8fe04a' : '#ff6a1a';
+        ctx.beginPath();
+        ctx.ellipse(x, y, pl.r * 0.72, pl.r * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // burbujas / chispas
+        ctx.fillStyle = acid ? '#d8ffa0' : '#ffd23f';
+        for (let i = 0; i < 3; i++) {
+          const ph = (run.t * 1.4 + i * 0.37 + pl.x * 0.01) % 1;
+          ctx.fillRect(Math.round(x + Math.cos(i * 2.1 + pl.y) * pl.r * 0.5), Math.round(y - ph * 6), 2, 2);
+        }
+        ctx.globalAlpha = 1;
+      }
+      // Pilas de huesos: tiemblan justo antes de volver a montarse
+      if (boneImg) {
+        for (const g of run.graves) {
+          const k = g.t / g.max;
+          const shake = k > 0.7 ? Math.round(Math.sin(run.t * 60)) : 0;
+          shadow(sx(g.x), sy(g.y) + 3, 7);
+          ctx.drawImage(boneImg.c, sx(g.x - boneImg.w) + shake, sy(g.y - boneImg.h), boneImg.w * 2, boneImg.h * 2);
+          if (k > 0.5) {
+            ctx.fillStyle = '#5aff9a';
+            ctx.fillRect(sx(g.x) - 1, sy(g.y - boneImg.h * 2) - 4 - Math.round(Math.sin(run.t * 8) * 1.5), 2, 2);
+          }
+        }
+      }
       for (const h of run.hazards) {
         const p = Math.min(1, h.t / h.max);
-        if (h.kind === 'curse') {
+        if (h.kind === 'acid' || h.kind === 'bone') {
+          // Ácido que cae en gotas o huesos que caen desde arriba
+          const col = h.kind === 'acid' ? '#8fe04a' : '#e8e4d0';
+          zone(h.x, h.y, h.r, p, col);
+          const fy = sy(h.y) - (1 - p) * (1 - p) * 120;
+          const fr = 2 + p * 2;
+          ctx.fillStyle = h.kind === 'acid' ? '#3f7a26' : '#a39f84';
+          ctx.fillRect(Math.round(sx(h.x) - fr), Math.round(fy - fr - 4), Math.round(fr * 2), Math.round(fr * 2 + 4));
+          ctx.fillStyle = col;
+          ctx.fillRect(Math.round(sx(h.x) - fr + 1), Math.round(fy - fr - 3), Math.max(1, Math.round(fr * 2 - 2)), Math.round(fr * 2 + 2));
+        } else if (h.kind === 'curse') {
           zone(h.x, h.y, h.r, p, '#8a6af0');
           // Runa: llamas moradas que suben dentro del círculo
           for (let i = 0; i < 6; i++) {
@@ -469,13 +533,24 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
       }
       for (const e of run.enemies) {
         const prog = e.ai === 'wind' ? 1 - Math.max(0, e.aiT) / e.aiMax : 0;
-        if (e.kind === 'bat' && e.ai === 'wind' && e.locked) {
-          // Línea de embestida: dónde va a pasar el murciélago
-          ctx.fillStyle = '#ff4a4a';
-          for (let d = 10; d < 80; d += 6) ctx.fillRect(sx(e.x + e.dx * d) - 1, sy(e.y + e.dy * d) - 1, 2, 2);
-        } else if (e.kind === 'boss' && e.variant === 1 && e.ai === 'wind' && e.locked) zone(e.tx, e.ty, SLAM_R, prog, '#ff4a4a');
-        else if (e.kind === 'boss' && e.variant === 3) {
-          if (e.ai === 'wind') zone(e.x, e.y, STOMP_R, prog, '#ff6a1a');
+        const normal = map.id === 'normal';
+        const lava = map.id === 'extremo';
+        const charge = (len: number, w: number, col: string) => {
+          // Línea de embestida: por dónde va a pasar la carga
+          ctx.fillStyle = col;
+          for (let d = 10; d < len; d += 6) ctx.fillRect(sx(e.x + e.dx * d) - w / 2, sy(e.y + e.dy * d) - w / 2, w, w);
+        };
+        if (e.kind === 'bat' && e.ai === 'wind' && e.locked) charge(80, 2, '#ff4a4a');
+        else if (e.kind === 'berserker' && e.ai === 'wind' && e.locked) charge(125, 3, '#ff4a4a');
+        else if (e.kind === 'boss' && lava && e.variant === 1 && e.ai === 'wind' && e.locked) charge(135, 4, '#ff6a1a');
+        else if (e.kind === 'digger' && e.ai === 'wind') zone(e.x, e.y, DIG_R, prog, '#d8c070');
+        else if (e.kind === 'bomb' && e.ai === 'arm') zone(e.x, e.y, BOMB_R, 1 - Math.max(0, e.aiT) / e.aiMax, '#ff4a2a');
+        else if (e.kind === 'necro' && e.ai === 'wind') zone(e.x, e.y, 22, prog, '#7dff7d');
+        else if (e.kind === 'boss' && normal && e.variant === 1 && e.ai === 'wind' && e.locked) zone(e.tx, e.ty, SLAM_R, prog, '#ff4a4a');
+        else if (e.kind === 'boss' && e.variant === 2 && !normal && e.ai === 'wind') zone(e.x, e.y, 26, prog, lava ? '#ff8a2a' : '#7dff9a');
+        else if (e.kind === 'boss' && e.variant === 3 && !normal && e.ai === 'arm') zone(e.x, e.y, lava ? 64 : 40, 1 - Math.max(0, e.aiT) / e.aiMax, lava ? '#ff6a1a' : '#c8ffd8');
+        if (e.kind === 'boss' && e.variant === 3 && (normal || lava)) {
+          if (normal && e.ai === 'wind') zone(e.x, e.y, STOMP_R, prog, '#ff6a1a');
           // Aura permanente: se ve el radio en el que quema
           ctx.globalAlpha = 0.16 + Math.sin(run.t * 6) * 0.05;
           ctx.fillStyle = '#ff6a1a';
@@ -493,36 +568,45 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
           y: e.y,
           draw: () => {
             const boss = e.kind === 'boss' ? e.variant : 0;
-            const im = boss ? bossImgs[boss - 1] : enemyImg[e.kind];
+            const normal = map.id === 'normal';
+            if (e.kind === 'boss' && e.ai === 'blink') {
+              // Lich desvanecido: solo queda un remolino de humo donde estaba
+              ctx.globalAlpha = 0.4;
+              glow(ctx, sx(e.x), sy(e.y), 22, '#7dff9a', 0.3);
+              ctx.globalAlpha = 1;
+              return;
+            }
+            const im = boss ? bossImgs[boss - 1] : enemyImg[e.kind]!;
             const k = ENEMY_SCALE[e.kind];
             const w = im.w * k;
             let h = im.h * k;
-            const wob = Math.sin(run.t * (e.kind === 'bat' || boss === 2 ? 14 : 7) + e.id);
-            // Murciélagos y el Conde Vampiro vuelan; el Rey Slime se aplasta al botar; el Golem pisa fuerte.
-            let lift = e.kind === 'bat' ? 6 + wob * 3 : boss === 2 ? 8 + wob * 3 : boss === 3 ? Math.abs(wob) * 1.5 : 0;
-            if (e.kind === 'slime' || (boss === 1 && e.ai === 'chase')) h = Math.round(h * (1 + wob * 0.07));
-            // Avisos del propio sprite: el murciélago tiembla antes de embestir, el Rey Slime se agacha y salta.
-            const shake = e.ai === 'wind' && e.kind === 'bat' ? Math.round(Math.sin(run.t * 70) * 1.5) : 0;
-            if (boss === 1 && e.ai === 'wind') h = Math.round(h * (1 - 0.22 * (1 - e.aiT / e.aiMax)));
-            if (boss === 1 && e.ai === 'leap') lift += Math.sin((1 - e.aiT / e.aiMax) * Math.PI) * 24;
+            const flyer = e.kind === 'bat' || e.kind === 'skull' || e.kind === 'imp' || (boss === 2 && !normal) || boss === 2;
+            const wob = Math.sin(run.t * (flyer ? 14 : 7) + e.id);
+            // Voladores: murciélagos, calaveras, diablillos y los jefes alados. Espectros y nigromantes flotan.
+            let lift = e.kind === 'bat' ? 6 + wob * 3 : e.kind === 'skull' ? 6 + wob * 2 : e.kind === 'imp' ? 7 + wob * 3 : e.kind === 'wraith' ? 4 + wob * 2 : e.kind === 'necro' ? 3 + wob * 1.5 : boss === 2 ? 8 + wob * 3 : boss === 3 && normal ? Math.abs(wob) * 1.5 : 0;
+            const rey = boss === 1 && normal; // el Rey Slime
+            if (e.kind === 'slime' || (rey && e.ai === 'chase')) h = Math.round(h * (1 + wob * 0.07));
+            // Avisos del propio sprite: tiembla antes de embestir; el Rey Slime se agacha y salta; la bomba late al encenderse.
+            const charging = e.ai === 'wind' && (e.kind === 'bat' || e.kind === 'berserker' || (boss === 1 && !normal && map.id === 'extremo'));
+            const dizzy = e.kind === 'berserker' && e.ai === 'rest' ? Math.round(Math.sin(run.t * 30)) : 0;
+            const shake = charging ? Math.round(Math.sin(run.t * 70) * 1.5) : dizzy;
+            if (rey && e.ai === 'wind') h = Math.round(h * (1 - 0.22 * (1 - e.aiT / e.aiMax)));
+            if (rey && e.ai === 'leap') lift += Math.sin((1 - e.aiT / e.aiMax) * Math.PI) * 24;
             if (e.kind === 'bat' && e.ai === 'dash') lift = 3;
+            if (e.kind === 'bomb' && e.ai === 'arm') h = Math.round(h * (1 + 0.14 * Math.abs(Math.sin(run.t * 14))));
             const r = ENEMIES[e.kind].radius;
             // Los voladores proyectan una sombra más pequeña; los jefes tienen un aura del color de su ataque.
             shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8 * (1 - Math.min(1, lift / 14) * 0.3));
             if (boss) glow(ctx, sx(e.x), sy(e.y + r * 0.6 - h * 0.5 - lift), w * 0.75, map.bossAura[boss - 1], 0.2 + Math.sin(run.t * 4 + boss) * 0.06);
             // Cuerpo vivo: el slime se ensancha al aplastarse, las alas baten, el bruto y el golem se balancean al andar.
             // Tamaños en píxeles enteros y sin rotar: así el pixel art se mantiene nítido.
-            const ww = Math.round(e.kind === 'bat' || boss === 2 ? w * (1 + wob * 0.13) : e.kind === 'slime' || (boss === 1 && e.ai === 'chase') ? w * (1 - wob * 0.05) : w);
+            const ww = Math.round(flyer ? w * (1 + wob * 0.13) : e.kind === 'slime' || (rey && e.ai === 'chase') ? w * (1 - wob * 0.05) : w);
             h = Math.round(h);
-            const lean = 0;
             const body = e.flash > 0 ? im.flash : im.c;
-            if (lean) {
-              ctx.save();
-              ctx.translate(sx(e.x) + shake, sy(e.y + r * 0.6 - lift));
-              ctx.rotate(lean);
-              ctx.drawImage(body, -ww / 2, -h, ww, h);
-              ctx.restore();
-            } else ctx.drawImage(body, sx(e.x - ww / 2) + shake, sy(e.y + r * 0.6 - h - lift), ww, h);
+            // Espectro intangible: translúcido y titilante
+            if (e.kind === 'wraith' && e.ai === 'phase') ctx.globalAlpha = 0.3 + Math.abs(Math.sin(run.t * 18 + e.id)) * 0.15;
+            ctx.drawImage(body, sx(e.x - ww / 2) + shake, sy(e.y + r * 0.6 - h - lift), ww, h);
+            ctx.globalAlpha = 1;
             if (e.kind === 'boss') {
               const bw = 40;
               ctx.fillStyle = '#1b1b2f';
@@ -561,7 +645,7 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
       for (const s of run.eshots) {
         const x = sx(s.x);
         const y = sy(s.y);
-        ctx.fillStyle = s.color === '#ff8a2a' ? '#4a1500' : '#2a0f45';
+        ctx.fillStyle = s.color === '#ff8a2a' ? '#4a1500' : s.color === '#7dff9a' || s.color === '#c8ffd8' ? '#10381f' : '#2a0f45';
         ctx.fillRect(x - 4, y - 4, 8, 8);
         ctx.fillStyle = s.color ?? '#c15bff';
         ctx.fillRect(x - 3, y - 3, 6, 6);
