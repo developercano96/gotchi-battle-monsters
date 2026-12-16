@@ -1,7 +1,10 @@
 // Lógica pura del minijuego "Expedición": arena 2D infinita vista desde arriba. El Gotchi se mueve
 // con un joystick y ataca solo al enemigo más cercano; los enemigos sueltan monedas y objetos.
 // Sin React ni canvas: `stepRun` avanza la simulación y el componente solo la dibuja.
+import { MAPS, type MapDef, type MapId, type WaveDef } from './maps';
 import type { ShotKind } from './shotArt';
+
+export type { WaveDef };
 
 export const PLAYER_SPEED = 72; // px de juego por segundo
 export const PLAYER_R = 8;
@@ -16,29 +19,18 @@ const MAX_PICKUPS = 90;
 
 // ───────────── Oleadas ─────────────
 // Sin tiempo límite: cada oleada suelta `quota` monstruos y, al terminar de salir, aparece su jefe.
-// Al derrotar al jefe empieza la siguiente; al caer el de la tercera, se gana la expedición.
-export interface WaveDef {
-  quota: number; // monstruos normales de la oleada
-  interval: number; // segundos entre apariciones al empezar (baja con el avance)
-  hpMul: number; // multiplicador de vida de los monstruos
-  dmgMul: number; // multiplicador del daño que hacen
-  bossHp: number;
-  maxEnemies: number; // tope de monstruos a la vez
-}
-export const WAVES: WaveDef[] = [
-  { quota: 45, interval: 1.0, hpMul: 1, dmgMul: 1, bossHp: 320, maxEnemies: 36 },
-  { quota: 70, interval: 0.8, hpMul: 1.35, dmgMul: 1.08, bossHp: 520, maxEnemies: 44 },
-  { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.2, bossHp: 800, maxEnemies: 52 },
-];
+// Al derrotar al jefe empieza la siguiente; al caer el de la última, se gana la expedición.
+// Las oleadas, la dificultad y el botín de cada mapa viven en `maps.ts`.
+export const WAVES = MAPS.normal.waves;
 export const TOTAL_WAVES = WAVES.length;
 /** Un jefe distinto por oleada (el sprite se elige con `Enemy.variant`). */
-export const BOSS_NAMES = ['Rey Slime', 'Conde Vampiro', 'Golem de Obsidiana'];
+export const BOSS_NAMES = MAPS.normal.bossNames;
 const WAVE_BREAK = 3.5; // pausa entre oleadas
 const ITEM_EVERY = 7; // cada cuántos segundos aparece un objeto de ayuda en el mapa
 const POWER_STEP = 0.12; // +12 % de daño por cada objeto de poder
 export const MAX_POWER = 8;
 
-export type EnemyKind = 'slime' | 'bat' | 'brute' | 'boss';
+export type EnemyKind = 'slime' | 'bat' | 'brute' | 'spitter' | 'boss';
 export type PickupKind = 'coin' | 'rupee' | 'heart' | 'magnet' | 'energy' | 'power';
 
 interface EnemyDef {
@@ -51,6 +43,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   slime: { hp: 20, speed: 28, damage: 5, radius: 9 },
   bat: { hp: 12, speed: 52, damage: 5, radius: 8 },
   brute: { hp: 60, speed: 19, damage: 12, radius: 11 },
+  spitter: { hp: 34, speed: 26, damage: 4, radius: 9 }, // dispara de lejos y mantiene la distancia
   boss: { hp: 320, speed: 17, damage: 20, radius: 21 },
 };
 
@@ -215,6 +208,7 @@ export interface EShot {
   vy: number;
   life: number;
   dmg: number;
+  color?: string;
 }
 /** Zona fija en el suelo que daña a lo que hay dentro mientras dura (terremoto). */
 export interface Zone {
@@ -228,6 +222,16 @@ export interface Zone {
   kind: 'quake' | 'fire';
   dx?: number; // dirección fija de avance (solo fuego), decidida al lanzarla
   dy?: number;
+}
+/** Impacto marcado en el suelo (maldición o meteorito): estalla cuando `t` llega a `max`. */
+export interface Hazard {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  max: number;
+  dmg: number;
+  kind: 'curse' | 'meteor';
 }
 /** Efecto visual temporal de un especial (anillo expansivo o rayo). */
 export interface Fx {
@@ -265,6 +269,9 @@ export interface Pickup {
 export type Phase = 'playing' | 'won' | 'lost';
 
 export interface Run {
+  map: MapDef;
+  hazards: Hazard[];
+  hazCd: number;
   mods: TypeMods;
   t: number;
   x: number;
@@ -277,7 +284,7 @@ export interface Run {
   lvlMul: number; // multiplicador de daño por nivel del Gotchi
   hurt: number;
   atkCd: number;
-  wave: number; // 1..TOTAL_WAVES
+  wave: number; // 1..número de oleadas del mapa
   spawned: number; // monstruos normales ya sacados en esta oleada
   bossOut: boolean; // el jefe de esta oleada ya apareció
   breakT: number; // pausa entre oleadas
@@ -304,11 +311,15 @@ export interface Run {
   nextId: number;
 }
 
-export function createRun(type: string, level = 1): Run {
+export function createRun(type: string, level = 1, mapId: MapId = 'normal'): Run {
   const mods = modsOf(type);
   const bonus = 1 + 0.03 * (level - 1); // +3 % de vida y de daño por nivel
   const maxHp = Math.round(BASE_HP * mods.hp * bonus);
+  const map = MAPS[mapId] ?? MAPS.normal;
   return {
+    map,
+    hazards: [],
+    hazCd: 5,
     mods,
     lvlMul: bonus,
     t: 0,
@@ -352,18 +363,22 @@ export function createRun(type: string, level = 1): Run {
 const rnd = Math.random;
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 
-const waveOf = (run: Run) => WAVES[Math.min(run.wave, TOTAL_WAVES) - 1];
+export const totalWaves = (run: Run) => run.map.waves.length;
+const waveOf = (run: Run) => run.map.waves[Math.min(run.wave, totalWaves(run)) - 1];
 /** Daño total del Gotchi: tipo × objetos de poder recogidos. */
 export const damageMul = (run: Run) => run.mods.dmg * run.lvlMul * (1 + run.power * POWER_STEP);
 
 function pickKind(run: Run): EnemyKind {
   const r = rnd();
-  // Avance global 0..3 (oleada + progreso dentro de ella): más murciélagos y brutos según avanza.
+  const sp = run.map.spawn;
+  // Avance global (oleada + progreso dentro de ella): más murciélagos y brutos según avanza.
   const prog = run.wave - 1 + run.spawned / waveOf(run).quota;
-  const brute = prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09);
-  const bat = prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1);
-  if (r < brute) return 'brute';
-  if (r < brute + bat) return 'bat';
+  const brute = (prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09)) * sp.brute;
+  const bat = (prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1)) * sp.bat;
+  const spit = sp.spitter && prog >= 0.2 ? Math.min(sp.spitter, 0.05 + (prog - 0.2) * 0.07) : 0;
+  if (r < spit) return 'spitter';
+  if (r < spit + brute) return 'brute';
+  if (r < spit + brute + bat) return 'bat';
   return 'slime';
 }
 
@@ -384,10 +399,10 @@ function spawn(run: Run, kind: EnemyKind, viewR: number) {
     slowT: 0,
     freeze: 0,
     flash: 0,
-    variant: kind === 'boss' ? Math.min(run.wave, TOTAL_WAVES) : 0,
+    variant: kind === 'boss' ? Math.min(run.wave, totalWaves(run), 3) : 0,
     vineCd: 0,
     ai: 'chase',
-    aiT: kind === 'bat' ? 1 + rnd() * 1.5 : 0,
+    aiT: kind === 'bat' ? 1 + rnd() * 1.5 : kind === 'spitter' ? 1 + rnd() * 1.2 : 0,
     aiMax: 1,
     cd: kind === 'boss' ? 2 + rnd() : 0,
     auraCd: 0,
@@ -427,12 +442,12 @@ function slam(run: Run, x: number, y: number, r: number, dmg: number, color: str
   emit(run, 'slam');
   if (dist(x, y, run.x, run.y) <= r + PLAYER_R * 0.5) damagePlayer(run, dmg, shield, 0.6);
 }
-function shootAt(run: Run, e: Enemy, dmg: number, spread: number, n: number) {
+function shootAt(run: Run, e: Enemy, dmg: number, spread: number, n: number, color?: string) {
   emit(run, 'eshot');
   const base = Math.atan2(run.y - e.y, run.x - e.x);
   for (let i = 0; i < n; i++) {
     const a = base + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
-    run.eshots.push({ x: e.x, y: e.y - 4, vx: Math.cos(a) * ESHOT_SPEED, vy: Math.sin(a) * ESHOT_SPEED, life: 3.6, dmg });
+    run.eshots.push({ x: e.x, y: e.y - 4, vx: Math.cos(a) * ESHOT_SPEED, vy: Math.sin(a) * ESHOT_SPEED, life: 3.6, dmg, color });
   }
 }
 
@@ -495,6 +510,29 @@ function enemyMove(run: Run, e: Enemy, dt: number, d: number, sp: number, W: Wav
         }
         return chase;
     }
+  }
+
+  if (e.kind === 'spitter') {
+    // Se queda a media distancia, apunta un instante (aviso) y dispara; si te acercas, retrocede.
+    if (e.ai === 'wind') {
+      e.flash = e.aiT < 0.25 ? 0.05 : 0;
+      if (e.aiT <= 0) {
+        shootAt(run, e, 7 * W.dmgMul, 0.34, run.map.spitterFan, run.map.id === 'extremo' ? '#ff8a2a' : '#b06af0');
+        e.ai = 'chase';
+        e.cd = 2.6 + rnd() * 1.2;
+      }
+      return still;
+    }
+    if (e.cd <= 0 && d < 190) {
+      e.ai = 'wind';
+      e.aiT = e.aiMax = 0.55;
+      emit(run, 'windup');
+      return still;
+    }
+    if (rnd() < dt * 0.3) e.side = -e.side;
+    if (d < 85) return { vx: -ux * sp * 1.3, vy: -uy * sp * 1.3 };
+    if (d > 135) return chase;
+    return { vx: -uy * e.side * sp * 0.7, vy: ux * e.side * sp * 0.7 };
   }
 
   if (e.kind === 'boss' && e.variant === 1) {
@@ -816,6 +854,35 @@ function channelStep(run: Run, dt: number) {
   }
 }
 
+const shield0 = (run: Run) => run.channel && run.mods.special.id === 'shell';
+
+/** Peligro del mapa: marca círculos cerca del Gotchi (esquivables) y los hace estallar. */
+function hazardStep(run: Run, dt: number, shield: boolean) {
+  const hz = run.map.hazard;
+  if (!hz) return;
+  run.hazCd -= dt;
+  if (run.hazCd <= 0 && run.breakT <= 0) {
+    const prog = Math.min(1, (run.wave - 1) / 2);
+    run.hazCd = hz.every * (1 - 0.3 * prog) * (0.8 + rnd() * 0.4);
+    const n = hz.count + (run.wave >= 3 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = i === 0 ? rnd() * 36 : 30 + rnd() * 90; // el primero cae casi encima: obliga a moverse
+      run.hazards.push({ x: run.x + Math.cos(a) * r, y: run.y + Math.sin(a) * r, r: hz.r, t: 0, max: hz.delay, dmg: hz.dmg * waveOf(run).dmgMul, kind: hz.kind });
+    }
+    if (run.hazards.length > 12) run.hazards.splice(0, run.hazards.length - 12);
+  }
+  for (const h of run.hazards) {
+    h.t += dt;
+    if (h.t >= h.max) {
+      run.fx.push({ kind: 'ring', x: h.x, y: h.y, r: h.r, t: 0, life: 0.45, color: h.kind === 'meteor' ? '#ff8a2a' : '#8a6af0' });
+      emit(run, 'slam');
+      if (dist(h.x, h.y, run.x, run.y) <= h.r + PLAYER_R * 0.5) damagePlayer(run, h.dmg, shield, 0.6);
+    }
+  }
+  run.hazards = run.hazards.filter((h) => h.t < h.max);
+}
+
 function drop(run: Run, e: Enemy) {
   const at = (kind: PickupKind, value: number, spread = 6) =>
     run.pickups.push({ x: e.x + (rnd() - 0.5) * spread * 2, y: e.y + (rnd() - 0.5) * spread * 2, kind, value, age: 0, fly: false });
@@ -827,7 +894,7 @@ function drop(run: Run, e: Enemy) {
     at('magnet', 0, 12);
     return;
   }
-  if (e.kind === 'brute') {
+  if (e.kind === 'brute' || e.kind === 'spitter') {
     if (rnd() < 0.6) at('rupee', 2);
   } else if (rnd() < 0.2) at('coin', 1);
   if (rnd() < 0.03) at('heart', 20);
@@ -878,6 +945,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   vineStep(run, dt);
   gustStep(run, dt);
   zoneStep(run, dt);
+  hazardStep(run, dt, shield0(run));
   // Ni los especiales mantenidos ni las zarzas activas dejan regenerar energía mientras duran
   if (!run.channel && run.vineT <= 0) run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
   for (const f of run.fx) f.t += dt;
@@ -992,7 +1060,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
     e.slowT = Math.max(0, e.slowT - dt);
     e.freeze = Math.max(0, e.freeze - dt);
     const d = dist(e.x, e.y, run.x, run.y) || 1;
-    const sp = def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
+    const sp = def.speed * run.map.speedMul * (e.slowT > 0 ? 1 - m.slow : 1);
     if (e.freeze <= 0) {
       const mv = enemyMove(run, e, dt, d, sp, W, shield);
       e.x += mv.vx * dt;
@@ -1068,7 +1136,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
       continue;
     }
     emit(run, p.kind === 'coin' || p.kind === 'rupee' ? 'coin' : 'item');
-    if (p.kind === 'coin' || p.kind === 'rupee') run.coins += p.value;
+    if (p.kind === 'coin' || p.kind === 'rupee') run.coins += Math.max(1, Math.round(p.value * run.map.coinMul));
     else if (p.kind === 'heart') {
       run.hp = Math.min(run.maxHp, run.hp + (run.maxHp * p.value) / 100);
       ring(run, 18, '#ff6b7d', 0.4);
@@ -1085,7 +1153,7 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
   if (run.hp <= 0) {
     run.hp = 0;
     run.phase = 'lost';
-  } else if (run.wave > TOTAL_WAVES) {
+  } else if (run.wave > totalWaves(run)) {
     run.phase = 'won';
   }
 }
@@ -1093,8 +1161,8 @@ export function stepRun(run: Run, dt: number, dir: { x: number; y: number }, vie
 /** Monedas que se lleva el jugador: todas si completa las 3 oleadas, la mitad si cae. */
 /** Experiencia de la expedición: 1 por enemigo, 30 por oleada superada y 50 extra si se completa. */
 export function xpOf(run: Run): number {
-  const waves = run.phase === 'won' ? TOTAL_WAVES : Math.max(0, run.wave - 1);
-  return run.kills + waves * 30 + (run.phase === 'won' ? 50 : 0);
+  const waves = run.phase === 'won' ? totalWaves(run) : Math.max(0, run.wave - 1);
+  return Math.round((run.kills + waves * 30 + (run.phase === 'won' ? 50 : 0)) * run.map.xpMul);
 }
 
 export function rewardOf(run: Run): number {

@@ -236,10 +236,25 @@ const CHORDS = [
   { bass: 48, arp: [60, 64, 67, 64] },
   { bass: 43, arp: [55, 59, 62, 59] },
 ];
+// Cada mapa tiene su música: la pradera (arpegio alegre), la cripta (lenta, disonante, con campanas) y el volcán (rápida, grave y con percusión).
+export type MusicTheme = 'normal' | 'dificil' | 'extremo';
+const CRYPT = [
+  { bass: 45, arp: [57, 60, 63, 60] },
+  { bass: 41, arp: [53, 56, 60, 56] },
+  { bass: 44, arp: [56, 59, 62, 59] },
+  { bass: 40, arp: [52, 55, 59, 55] },
+];
+const VOLCANO = [
+  { bass: 40, arp: [52, 53, 56, 53] },
+  { bass: 41, arp: [53, 56, 60, 56] },
+  { bass: 40, arp: [52, 55, 56, 55] },
+  { bass: 38, arp: [50, 53, 57, 53] },
+];
 let musicTimer: ReturnType<typeof setInterval> | null = null;
 let nextTime = 0;
 let step = 0;
 let boss = false;
+let theme: MusicTheme = 'normal';
 
 export function setBossMusic(on: boolean) {
   boss = on;
@@ -247,23 +262,44 @@ export function setBossMusic(on: boolean) {
 
 function scheduleMusic() {
   if (!ctx || !master) return;
-  const spb = boss ? 0.15 : 0.22; // segundos por corchea
+  const spb = theme === 'dificil' ? (boss ? 0.2 : 0.3) : theme === 'extremo' ? (boss ? 0.11 : 0.15) : boss ? 0.15 : 0.22; // segundos por corchea
   while (nextTime < ctx.currentTime + 0.35) {
-    const ch = CHORDS[Math.floor(step / 8) % CHORDS.length];
+    const chords = theme === 'dificil' ? CRYPT : theme === 'extremo' ? VOLCANO : CHORDS;
+    const ch = chords[Math.floor(step / 8) % chords.length];
     const i = step % 8;
     const delay = Math.max(0, nextTime - ctx.currentTime);
     if (!muted) {
-      tone(NOTE(ch.arp[i % 4] + (boss ? 0 : 12)), spb * 0.9, boss ? 'square' : 'triangle', boss ? 0.022 : 0.03, undefined, delay);
-      if (i % 4 === 0) tone(NOTE(ch.bass - 12), spb * 3.6, 'triangle', 0.05, undefined, delay);
-      if (boss && i % 2 === 1) noise(0.05, 0.018, 6000, 'highpass', delay);
+      if (theme === 'dificil') {
+        // Arpegio de seno con eco, bajo largo y una campana lejana al empezar cada compás
+        const n = NOTE(ch.arp[i % 4] + (i % 2 ? 12 : 0));
+        tone(n, spb * 1.6, 'sine', 0.034, undefined, delay);
+        if (i % 2 === 1) tone(n, spb * 1.2, 'sine', 0.012, undefined, delay + spb * 0.75);
+        if (i === 0) {
+          tone(NOTE(ch.bass - 12), spb * 7, 'sawtooth', 0.02, undefined, delay);
+          tone(NOTE(ch.arp[2] + 24), spb * 6, 'sine', 0.014, undefined, delay);
+        }
+        if (boss && i % 4 === 2) noise(0.08, 0.03, 300, 'lowpass', delay);
+      } else if (theme === 'extremo') {
+        // Bajo marcado con sierra, arpegio agudo cortante y percusión de ceniza
+        tone(NOTE(ch.arp[i % 4] + 12), spb * 0.8, 'sawtooth', 0.02, undefined, delay);
+        if (i % 2 === 0) tone(NOTE(ch.bass - 12), spb * 1.7, 'square', 0.045, undefined, delay);
+        if (i % 4 === 0) noise(0.12, 0.05, 220, 'lowpass', delay);
+        if (i % 4 === 2) noise(0.06, 0.03, 5000, 'highpass', delay);
+        if (boss && i % 2 === 1) noise(0.04, 0.024, 7000, 'highpass', delay);
+      } else {
+        tone(NOTE(ch.arp[i % 4] + (boss ? 0 : 12)), spb * 0.9, boss ? 'square' : 'triangle', boss ? 0.022 : 0.03, undefined, delay);
+        if (i % 4 === 0) tone(NOTE(ch.bass - 12), spb * 3.6, 'triangle', 0.05, undefined, delay);
+        if (boss && i % 2 === 1) noise(0.05, 0.018, 6000, 'highpass', delay);
+      }
     }
     nextTime += spb;
     step++;
   }
 }
 
-export function startMusic() {
+export function startMusic(t: MusicTheme = 'normal') {
   if (!ctx || musicTimer) return;
+  theme = t;
   nextTime = ctx.currentTime + 0.1;
   step = 0;
   boss = false;

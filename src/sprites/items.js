@@ -223,6 +223,41 @@ const BITMAPS = {
   },
 };
 
+// ───────────── Enemigos de los mapas difíciles (mismas formas base con otra piel + algunos nuevos) ─────────────
+const skin = (id, pal, rows) => ({ rows: rows ?? BITMAPS[id].rows, pal: { ...BITMAPS[id].pal, ...pal } });
+Object.assign(BITMAPS, {
+  // Cripta Maldita
+  ghost: {
+    rows: ['....####....', '..########..', '.##########.', '.#wk####wk#.', '.#wk####wk#.', '############', '############', '############', '##.##.##.##.'],
+    pal: { '#': '#c4d4f8', w: '#ffffff', k: '#2a2a4a' },
+  },
+  batBone: skin('bat', { '#': '#e4e0c8', d: '#8f8a70', r: '#5aff9a' }),
+  bruteBone: skin('brute', { '#': '#d8d4bc', d: '#8f8a70', l: '#f2efdc', y: '#5aff9a' }),
+  necro: {
+    rows: ['...####...', '..######..', '.########.', '.##kkkk##.', '.##g##g##.', '.##kkkk##.', '.########.', '##########', '##########', '##d####d##', '##########', '.dd....dd.'],
+    pal: { '#': '#6a3aa8', d: '#3d1f66', k: '#1b1030', g: '#7dff7d' },
+  },
+  boss1c: skin('boss1', { '#': '#8fbf7a', d: '#4d6e3f', y: '#e8e4d0' }),
+  boss2c: skin('boss2', { '#': '#5a6a9a', d: '#2a3560', p: '#8affc8', r: '#7dff7d' }),
+  boss3c: skin('boss3', { '#': '#d8d4bc', d: '#8f8a70', l: '#f2efdc', o: '#5aff9a', y: '#5aff9a' }),
+  // Volcán Infernal
+  magma: skin('slime', { '#': '#ff7a2a', d: '#a8340d', w: '#ffe070', k: '#2a0a05' }),
+  batFire: skin('bat', { '#': '#d8481a', d: '#7a1f0a', r: '#ffe070' }),
+  bruteAsh: skin('brute', { '#': '#3c3640', d: '#1f1b22', l: '#6a5f6e', y: '#ff6a1a' }),
+  ember: {
+    rows: ['...y..y...', '..yo..oy..', '.rooooooo.', 'rookoookor', 'roooooooor', 'rrooyyoorr', '.rrooooor.', '..rrrrrr..'],
+    pal: { r: '#c43a10', o: '#ff8a2a', y: '#ffd23f', k: '#2a0a05' },
+  },
+  boss1l: skin('boss1', { '#': '#ff6a1a', d: '#a8340d', w: '#fff0a0', k: '#2a0a05', y: '#ffd23f' }, [
+    'yy........yy',
+    '.yy......yy.',
+    '..yyyyyyyy..',
+    ...BITMAPS.boss1.rows.slice(2),
+  ]),
+  boss2l: skin('boss2', { '#': '#b02a2a', d: '#5a0f0f', p: '#ff7a2a', r: '#ffe070' }),
+  boss3l: skin('boss3', { '#': '#5a2a1f', d: '#2a1410', l: '#ff7a2a', o: '#ffd23f', y: '#ffd23f' }),
+});
+
 function fromBitmap({ rows, pal, outline = true }) {
   const pad = outline ? 1 : 0;
   const w = rows[0].length + pad * 2;

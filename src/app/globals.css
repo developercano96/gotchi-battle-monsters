@@ -847,3 +847,14 @@ button.slot { cursor: pointer; }
 .food-fx { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.72rem; color: var(--muted); }
 .food-row .price { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .sheet .food-list + h3, .sheet h3 + .food-list { margin-top: 0; }
+
+/* Selector de mapa de la expedición */
+.maps { display: grid; gap: 8px; margin: 10px 0; }
+.map-card { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; padding: 10px; border-radius: 12px; border: 2px solid rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; cursor: pointer; }
+.map-card.on { border-color: var(--accent, #5fcf5f); background: color-mix(in srgb, var(--accent, #5fcf5f) 18%, transparent); }
+.map-ico { font-size: 28px; }
+.map-body { display: grid; gap: 3px; min-width: 0; }
+.map-stars { color: var(--accent, #ffd23f); letter-spacing: 1px; }
+.map-desc { font-size: 12px; opacity: 0.85; }
+.map-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.map-tags i { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); }

@@ -121,3 +121,7 @@ Cada tipo tiene su propio disparo (código en `src/game/shotArt.ts`): fuego llam
 ### Enemigos y especiales (aspecto)
 
 Los enemigos se dibujan con luz y sombra (`src/game/spriteShade.ts`) y se animan (slime que se aplasta, alas que baten, bruto y golem que se balancean, aura de color en los jefes). Los especiales tienen su arte en `src/game/specialArt.ts`. Muestras: `/muestras/especiales.html`.
+
+### Mapas de expedición
+
+Al salir de expedición se elige mapa (datos en `src/game/maps.ts`): **Pradera** (normal, sin cambios), **Cripta Maldita** (difícil: monedas ×1,8, XP ×1,5) y **Volcán Infernal** (extremo: monedas ×3, XP ×2). Cada uno trae oleadas más duras, suelo, enemigos y jefes con su propia piel, lanzadores a distancia, un peligro de escenario (maldiciones o meteoritos) y música propia. Sala de pruebas sin sesión ni guardado: `/expedicion?mapa=dificil&nivel=10&oleada=2`.

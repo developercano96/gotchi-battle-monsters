@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { drawCreature, SIZE } from '@/sprites/engine';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
+import { MAPS, type MapDef, type MapId } from '@/game/maps';
 import { drawBeam, drawShot } from '@/game/shotArt';
 import { shadeSprite } from '@/game/spriteShade';
 import { diamond, drawBolt, drawDrain, drawDrainLink, drawEmbers, drawQuakeExtras, drawRadiance, drawShell, drawTorrent, drawWhirl, glow } from '@/game/specialArt';
@@ -32,7 +33,6 @@ import {
   HOLD_MIN,
   modsOf,
   PLAYER_R,
-  BOSS_NAMES,
   AURA_R,
   GUST_HALF_W,
   RADIANCE_R,
@@ -43,11 +43,10 @@ import {
   STOMP_R,
   stepRun,
   TORRENT_LEN,
-  TOTAL_WAVES,
+  totalWaves,
   VINE_COUNT,
   VINE_LEN,
   vinePoint,
-  WAVES,
   WHIRL_R,
   type EnemyKind,
   type Run,
@@ -63,7 +62,7 @@ interface Img {
 
 const TILE = 16;
 const JOY_RADIUS = 46; // px de pantalla que hay que arrastrar para ir a tope
-const ENEMY_SCALE: Record<EnemyKind, number> = { slime: 2, bat: 2, brute: 2, boss: 3 };
+const ENEMY_SCALE: Record<EnemyKind, number> = { slime: 2, bat: 2, brute: 2, spitter: 2, boss: 3 };
 
 // ───────────── Preparación de imágenes ─────────────
 
@@ -147,31 +146,68 @@ const enemyArt = (id: string): Img => {
   return makeImg(a.w, a.h, shadeSprite(a.w, a.h, a.pixels));
 };
 
-// Suelo de hierba: baldosas de 16x16 con detalles repartidos por una función hash (mapa infinito).
+// Suelo: baldosas de 16x16 con detalles repartidos por una función hash (mapa infinito). Cada mapa trae su juego.
 const GRASS = ['#6dbb5c', '#68b458', '#72c161'];
-function makeTiles(): HTMLCanvasElement[] {
+type Decor = (g: CanvasRenderingContext2D) => void;
+const dot = (g: CanvasRenderingContext2D, x: number, y: number, col: string, w = 1, h = 1) => {
+  g.fillStyle = col;
+  g.fillRect(x, y, w, h);
+};
+const GROUNDS: Record<MapId, { base: string[]; speck: string; decor: Decor[] }> = {
+  normal: {
+    base: GRASS,
+    speck: '#5aa84c',
+    decor: [
+      (g) => { dot(g, 4, 10, '#4a9a40', 1, 3); dot(g, 6, 9, '#4a9a40', 1, 4); dot(g, 8, 10, '#4a9a40', 1, 3); },
+      (g) => { dot(g, 9, 4, '#4a9a40', 1, 3); dot(g, 11, 3, '#4a9a40', 1, 4); dot(g, 13, 4, '#4a9a40', 1, 3); },
+      (g) => { dot(g, 7, 8, '#3f8a38', 1, 2); dot(g, 7, 7, '#ffffff', 1, 1); dot(g, 6, 8, '#ffffff'); dot(g, 8, 8, '#ffffff'); dot(g, 7, 9, '#ffffff'); dot(g, 7, 8, '#ffd23f'); },
+      (g) => { dot(g, 5, 5, '#ff8ab8'); dot(g, 4, 6, '#ff8ab8'); dot(g, 6, 6, '#ff8ab8'); dot(g, 5, 7, '#ff8ab8'); dot(g, 5, 6, '#ffe070'); },
+      (g) => { dot(g, 4, 9, '#8e8ea0', 4, 3); dot(g, 5, 8, '#8e8ea0', 2, 1); dot(g, 5, 9, '#bcbccd', 2, 1); dot(g, 4, 12, '#5a5a6c', 4, 1); },
+      (g) => { dot(g, 3, 4, '#a8a8b8', 2, 1); dot(g, 10, 11, '#a8a8b8', 2, 1); dot(g, 12, 5, '#a8a8b8', 1, 1); },
+    ],
+  },
+  // Cripta: losas de piedra azulada con grietas, huesos, setas brillantes y lápidas
+  dificil: {
+    base: ['#3a3652', '#35314d', '#3f3b58'],
+    speck: '#2a2740',
+    decor: [
+      (g) => { dot(g, 2, 7, '#221f36', 6, 1); dot(g, 7, 8, '#221f36', 4, 1); dot(g, 10, 9, '#221f36', 3, 1); dot(g, 5, 6, '#221f36', 1, 1); },
+      (g) => { dot(g, 9, 3, '#221f36', 1, 5); dot(g, 8, 8, '#221f36', 1, 3); dot(g, 7, 11, '#221f36', 2, 1); },
+      (g) => { dot(g, 4, 9, '#e8e4d0', 6, 2); dot(g, 3, 8, '#e8e4d0', 2, 1); dot(g, 3, 11, '#e8e4d0', 2, 1); dot(g, 10, 8, '#e8e4d0', 2, 1); dot(g, 10, 11, '#e8e4d0', 2, 1); dot(g, 5, 10, '#b8b29a', 4, 1); },
+      (g) => { dot(g, 7, 10, '#5a3f8a', 2, 3); dot(g, 5, 8, '#8a6af0', 6, 2); dot(g, 6, 7, '#b49bff', 4, 1); dot(g, 7, 9, '#e0d4ff', 2, 1); },
+      (g) => { dot(g, 4, 3, '#6c6a82', 8, 10); dot(g, 5, 2, '#6c6a82', 6, 1); dot(g, 4, 3, '#8d8aa8', 8, 1); dot(g, 7, 5, '#2a2740', 2, 6); dot(g, 5, 7, '#2a2740', 6, 2); dot(g, 3, 13, '#221f36', 10, 2); },
+      (g) => { dot(g, 3, 6, '#d8d4bc', 4, 3); dot(g, 4, 9, '#d8d4bc', 2, 1); dot(g, 4, 7, '#2a2740', 1, 1); dot(g, 6, 7, '#2a2740', 1, 1); dot(g, 10, 11, '#8d8aa8', 2, 1); },
+    ],
+  },
+  // Volcán: basalto oscuro con vetas de lava, brasas, ceniza y obsidiana
+  extremo: {
+    base: ['#2e2328', '#2a2024', '#34282d'],
+    speck: '#1d1519',
+    decor: [
+      (g) => { dot(g, 2, 8, '#ff6a1a', 3, 1); dot(g, 5, 7, '#ff6a1a', 3, 1); dot(g, 8, 8, '#ff6a1a', 4, 1); dot(g, 5, 8, '#ffd23f', 2, 1); },
+      (g) => { dot(g, 9, 2, '#ff6a1a', 1, 4); dot(g, 8, 6, '#ff6a1a', 1, 4); dot(g, 9, 10, '#ff6a1a', 2, 1); dot(g, 9, 5, '#ffd23f', 1, 2); },
+      (g) => { dot(g, 4, 5, '#ff8a2a', 2, 2); dot(g, 10, 10, '#ff8a2a', 2, 2); dot(g, 5, 5, '#ffd23f'); dot(g, 11, 10, '#ffd23f'); dot(g, 8, 3, '#c43a10'); },
+      (g) => { dot(g, 3, 8, '#5a4f58', 8, 3); dot(g, 4, 7, '#6a5f68', 5, 1); dot(g, 5, 11, '#463d44', 6, 1); },
+      (g) => { dot(g, 4, 5, '#15101a', 8, 8); dot(g, 5, 4, '#15101a', 6, 1); dot(g, 5, 5, '#4a3a5a', 2, 1); dot(g, 9, 9, '#3a2c48', 2, 2); dot(g, 3, 13, '#0f0b13', 10, 1); },
+      (g) => { dot(g, 3, 8, '#c43a10', 8, 4); dot(g, 4, 7, '#c43a10', 6, 1); dot(g, 4, 9, '#ff6a1a', 6, 2); dot(g, 5, 9, '#ffd23f', 2, 1); },
+    ],
+  },
+};
+function makeTiles(ground: MapId): HTMLCanvasElement[] {
+  const G = GROUNDS[ground];
   const tiles: HTMLCanvasElement[] = [];
-  const make = (shade: number, decor: (g: CanvasRenderingContext2D) => void) => {
+  const make = (shade: number, decor: Decor) => {
     const c = document.createElement('canvas');
     c.width = c.height = TILE;
     const g = c.getContext('2d')!;
-    g.fillStyle = GRASS[shade];
+    g.fillStyle = G.base[shade];
     g.fillRect(0, 0, TILE, TILE);
     decor(g);
     tiles.push(c);
   };
-  const dot = (g: CanvasRenderingContext2D, x: number, y: number, col: string, w = 1, h = 1) => {
-    g.fillStyle = col;
-    g.fillRect(x, y, w, h);
-  };
-  for (let s = 0; s < 3; s++) make(s, (g) => dot(g, 3 + s * 4, 5 + s * 3, '#5aa84c'));
+  for (let s = 0; s < 3; s++) make(s, (g) => dot(g, 3 + s * 4, 5 + s * 3, G.speck));
   for (let s = 0; s < 3; s++) make(s, () => {});
-  make(0, (g) => { dot(g, 4, 10, '#4a9a40', 1, 3); dot(g, 6, 9, '#4a9a40', 1, 4); dot(g, 8, 10, '#4a9a40', 1, 3); });
-  make(1, (g) => { dot(g, 9, 4, '#4a9a40', 1, 3); dot(g, 11, 3, '#4a9a40', 1, 4); dot(g, 13, 4, '#4a9a40', 1, 3); });
-  make(2, (g) => { dot(g, 7, 8, '#3f8a38', 1, 2); dot(g, 7, 7, '#ffffff', 1, 1); dot(g, 6, 8, '#ffffff'); dot(g, 8, 8, '#ffffff'); dot(g, 7, 9, '#ffffff'); dot(g, 7, 8, '#ffd23f'); });
-  make(0, (g) => { dot(g, 5, 5, '#ff8ab8'); dot(g, 4, 6, '#ff8ab8'); dot(g, 6, 6, '#ff8ab8'); dot(g, 5, 7, '#ff8ab8'); dot(g, 5, 6, '#ffe070'); });
-  make(1, (g) => { dot(g, 4, 9, '#8e8ea0', 4, 3); dot(g, 5, 8, '#8e8ea0', 2, 1); dot(g, 5, 9, '#bcbccd', 2, 1); dot(g, 4, 12, '#5a5a6c', 4, 1); });
-  make(2, (g) => { dot(g, 3, 4, '#a8a8b8', 2, 1); dot(g, 10, 11, '#a8a8b8', 2, 1); dot(g, 12, 5, '#a8a8b8', 1, 1); });
+  G.decor.forEach((d, i) => make(i % 3, d));
   return tiles;
 }
 
@@ -201,7 +237,8 @@ interface Result {
   xp: number;
 }
 
-export function Expedition({ speciesId, level, onFinish }: { speciesId: number; level: number; onFinish: (coins: number, xp: number) => void }) {
+export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { speciesId: number; level: number; mapId?: MapId; onFinish: (coins: number, xp: number) => void }) {
+  const mapDef: MapDef = MAPS[mapId] ?? MAPS.normal;
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hpRef = useRef<HTMLDivElement>(null);
@@ -229,17 +266,18 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
     const wrap = wrapRef.current!;
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d')!;
-    const run = createRun(species.type, level);
+    const run = createRun(species.type, level, mapDef.id);
+    const map = run.map;
     runRef.current = run;
     // Audio: se crea desde el gesto del usuario que abrió la expedición; el toque en pantalla lo reanuda si el navegador lo paró.
-    if (initAudio()) startMusic();
+    if (initAudio()) startMusic(map.music);
     const wake = () => initAudio();
     wrap.addEventListener('pointerdown', wake);
     // Atajo de pruebas: ?oleada=2 empieza directamente con el jefe de esa oleada.
     const jump = Number(new URLSearchParams(window.location.search).get('oleada'));
-    if (jump >= 1 && jump <= TOTAL_WAVES) {
+    if (jump >= 1 && jump <= totalWaves(run)) {
       run.wave = jump;
-      run.spawned = WAVES[jump - 1].quota;
+      run.spawned = map.waves[jump - 1].quota;
       run.breakT = 0;
     }
 
@@ -248,11 +286,11 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
     const t = trim(SIZE, SIZE, raw.pixels);
     const half = halve(t.w, t.h, t.pixels);
     const player = makeImg(half.w, half.h, half.pixels);
-    const bossImgs = [enemyArt('boss1'), enemyArt('boss2'), enemyArt('boss3')];
-    const enemyImg: Record<EnemyKind, Img> = { slime: enemyArt('slime'), bat: enemyArt('bat'), brute: enemyArt('brute'), boss: bossImgs[0] };
+    const bossImgs = map.art.boss.map((id) => enemyArt(id));
+    const enemyImg: Record<EnemyKind, Img> = { slime: enemyArt(map.art.slime), bat: enemyArt(map.art.bat), brute: enemyArt(map.art.brute), spitter: enemyArt(map.art.spitter), boss: bossImgs[0] };
     const pickImg = { coin: artImg('coin'), rupee: artImg('rupee'), heart: artImg('heart'), magnet: artImg('magnet'), energy: artImg('energy'), power: artImg('power') };
     const HALO: Partial<Record<string, string>> = { heart: '#ff6b7d', energy: '#4aa8ff', power: '#ff8a2a' };
-    const tiles = makeTiles();
+    const tiles = makeTiles(map.ground);
 
     // Tamaño: 1 píxel de juego = PIXEL píxeles de pantalla
     let vw = 200;
@@ -341,7 +379,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
       void el.offsetWidth; // reinicia la animación
       el.classList.add('show');
     };
-    banner(`${species.name} · ${mods.role}`);
+    banner(map.id === 'normal' ? `${species.name} · ${mods.role}` : `${map.emoji} ${map.name}`);
 
     const direction = () => {
       if (joy.id !== -1) return { x: joy.x, y: joy.y };
@@ -405,6 +443,30 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
         ctx.stroke();
         ctx.globalAlpha = 1;
       };
+      for (const h of run.hazards) {
+        const p = Math.min(1, h.t / h.max);
+        if (h.kind === 'curse') {
+          zone(h.x, h.y, h.r, p, '#8a6af0');
+          // Runa: llamas moradas que suben dentro del círculo
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + run.t * 2;
+            const rr = h.r * (0.35 + 0.4 * ((run.t * 1.3 + i * 0.17) % 1));
+            ctx.fillStyle = i % 2 ? '#e0d4ff' : '#b49bff';
+            ctx.fillRect(Math.round(sx(h.x) + Math.cos(a) * rr), Math.round(sy(h.y) + Math.sin(a) * rr - p * 6), 2, 2);
+          }
+        } else {
+          zone(h.x, h.y, h.r, p, '#ff5a2a');
+          // Meteorito: cae desde arriba y se hace más grande al acercarse
+          const fy = sy(h.y) - (1 - p) * (1 - p) * 150;
+          const fr = 3 + p * 4;
+          ctx.fillStyle = '#c43a10';
+          for (let k = 1; k <= 4; k++) ctx.fillRect(Math.round(sx(h.x) + k * 2 - fr), Math.round(fy - k * 6 - fr), Math.round(fr * 2), Math.round(fr * 2));
+          ctx.fillStyle = '#ff8a2a';
+          ctx.fillRect(Math.round(sx(h.x) - fr), Math.round(fy - fr), Math.round(fr * 2), Math.round(fr * 2));
+          ctx.fillStyle = '#ffd23f';
+          ctx.fillRect(Math.round(sx(h.x) - fr / 2), Math.round(fy - fr / 2), Math.round(fr), Math.round(fr));
+        }
+      }
       for (const e of run.enemies) {
         const prog = e.ai === 'wind' ? 1 - Math.max(0, e.aiT) / e.aiMax : 0;
         if (e.kind === 'bat' && e.ai === 'wind' && e.locked) {
@@ -447,7 +509,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
             const r = ENEMIES[e.kind].radius;
             // Los voladores proyectan una sombra más pequeña; los jefes tienen un aura del color de su ataque.
             shadow(sx(e.x), sy(e.y + r * 0.6), r * 0.8 * (1 - Math.min(1, lift / 14) * 0.3));
-            if (boss) glow(ctx, sx(e.x), sy(e.y + r * 0.6 - h * 0.5 - lift), w * 0.75, ['#ff5a5a', '#b06af0', '#ff8a2a'][boss - 1], 0.2 + Math.sin(run.t * 4 + boss) * 0.06);
+            if (boss) glow(ctx, sx(e.x), sy(e.y + r * 0.6 - h * 0.5 - lift), w * 0.75, map.bossAura[boss - 1], 0.2 + Math.sin(run.t * 4 + boss) * 0.06);
             // Cuerpo vivo: el slime se ensancha al aplastarse, las alas baten, el bruto y el golem se balancean al andar.
             // Tamaños en píxeles enteros y sin rotar: así el pixel art se mantiene nítido.
             const ww = Math.round(e.kind === 'bat' || boss === 2 ? w * (1 + wob * 0.13) : e.kind === 'slime' || (boss === 1 && e.ai === 'chase') ? w * (1 - wob * 0.05) : w);
@@ -499,9 +561,9 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
       for (const s of run.eshots) {
         const x = sx(s.x);
         const y = sy(s.y);
-        ctx.fillStyle = '#2a0f45';
+        ctx.fillStyle = s.color === '#ff8a2a' ? '#4a1500' : '#2a0f45';
         ctx.fillRect(x - 4, y - 4, 8, 8);
-        ctx.fillStyle = '#c15bff';
+        ctx.fillStyle = s.color ?? '#c15bff';
         ctx.fillRect(x - 3, y - 3, 6, 6);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x - 1, y - 1, 2, 2);
@@ -676,6 +738,40 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
         } else if (id === 'radiance') drawRadiance(ctx, pcx, pcy - 2, RADIANCE_R, Math.min(1, run.chT / RADIANCE_RAMP), run.t);
         else if (id === 'shell') drawShell(ctx, pcx, pcy - 2, run.t, col);
       }
+
+      // Ambiente del mapa (por encima de todo): oscuridad y almas en la cripta, calor y brasas en el volcán
+      if (map.id !== 'normal') {
+        const mod = (a: number, n: number) => ((a % n) + n) % n;
+        const dark = map.id === 'dificil';
+        const g = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.28, vw / 2, vh / 2, Math.hypot(vw, vh) / 2);
+        g.addColorStop(0, dark ? 'rgba(8,4,28,0)' : 'rgba(40,0,0,0)');
+        g.addColorStop(1, dark ? 'rgba(8,4,28,0.6)' : 'rgba(60,5,0,0.5)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, vw, vh);
+        if (!dark) {
+          ctx.fillStyle = `rgba(255,80,0,${0.05 + Math.sin(run.t * 2) * 0.02})`;
+          ctx.fillRect(0, 0, vw, vh);
+        }
+        for (let i = 0; i < 22; i++) {
+          if (dark) {
+            // Almas errantes: puntos pálidos que flotan despacio
+            const x = mod(i * 53 + run.t * (4 + (i % 4) * 2) - camX * 0.5, vw);
+            const y = mod(i * 37 + Math.sin(run.t * 0.8 + i) * 9 - camY * 0.5, vh);
+            ctx.globalAlpha = 0.35 + 0.3 * Math.sin(run.t * 2 + i);
+            ctx.fillStyle = i % 3 ? '#9fe8ff' : '#e0d4ff';
+            ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
+            ctx.fillRect(Math.round(x) - 1, Math.round(y) + 1, 1, 1);
+          } else {
+            // Brasas que suben
+            const x = mod(i * 41 + Math.sin(run.t + i) * 6 - camX * 0.6, vw);
+            const y = vh - mod(run.t * (14 + (i % 7) * 3) + i * 29, vh + 20) + 10;
+            ctx.globalAlpha = 0.8;
+            ctx.fillStyle = i % 3 ? '#ff8a2a' : '#ffd23f';
+            ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
     };
 
     // HUD (se escribe solo cuando cambia, sin pasar por React)
@@ -700,12 +796,13 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
         if (hpRef.current) hpRef.current.style.width = `${(run.hp / run.maxHp) * 100}%`;
         if (hpTextRef.current) hpTextRef.current.textContent = String(hp);
       }
-      const wv = Math.min(run.wave, TOTAL_WAVES);
+      const total = totalWaves(run);
+      const wv = Math.min(run.wave, total);
       const label = run.bossOut
-        ? `Oleada ${wv}/${TOTAL_WAVES} · ${BOSS_NAMES[wv - 1]}`
+        ? `Oleada ${wv}/${total} · ${map.bossNames[wv - 1]}`
         : run.breakT > 0 && run.t > 3
-          ? `Oleada ${wv}/${TOTAL_WAVES} · ¡Prepárate!`
-          : `Oleada ${wv}/${TOTAL_WAVES} · ${WAVES[wv - 1].quota - run.spawned + run.enemies.filter((e) => e.kind !== 'boss').length} quedan`;
+          ? `Oleada ${wv}/${total} · ¡Prepárate!`
+          : `Oleada ${wv}/${total} · ${map.waves[wv - 1].quota - run.spawned + run.enemies.filter((e) => e.kind !== 'boss').length} quedan`;
       if (label !== hud.time) {
         hud.time = label;
         if (timeRef.current) timeRef.current.textContent = label;
@@ -742,15 +839,15 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           else stopChannel();
         }
         if (run.phase === 'playing') {
-          if (run.wave !== shownWave && run.wave <= TOTAL_WAVES) {
+          if (run.wave !== shownWave && run.wave <= totalWaves(run)) {
             shownWave = run.wave;
-            banner(`Oleada ${run.wave} de ${TOTAL_WAVES}: ¡cada vez más monstruos!`);
+            banner(`Oleada ${run.wave} de ${totalWaves(run)}: ¡cada vez más monstruos!`);
             play('wave');
             setBossMusic(false);
           }
           if (run.bossOut && shownBoss !== run.wave) {
             shownBoss = run.wave;
-            banner(`¡Jefe de la oleada ${run.wave}: ${BOSS_NAMES[run.wave - 1]}!`);
+            banner(`¡Jefe de la oleada ${run.wave}: ${map.bossNames[run.wave - 1]}!`);
             play('boss');
             setBossMusic(true);
           }
@@ -822,7 +919,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
           </div>
         </div>
         <span className="exp-time">
-          <span ref={timeRef}>Oleada 1/{TOTAL_WAVES}</span>
+          <span ref={timeRef}>Oleada 1/{mapDef.waves.length}</span>
           <span className="exp-pow" ref={powRef} />
         </span>
         <span className="exp-coins">
@@ -840,7 +937,7 @@ export function Expedition({ speciesId, level, onFinish }: { speciesId: number; 
       <div className="exp-hint" ref={hintRef}>
         👆 Arrastra con el pulgar izquierdo para moverte.
         <br />
-        {species.name} ataca solo. Sobrevive a {TOTAL_WAVES} oleadas: cada una acaba con un jefe.
+        {species.name} ataca solo. Sobrevive a {mapDef.waves.length} oleadas: cada una acaba con un jefe.{mapDef.hazard ? (mapDef.hazard.kind === 'meteor' ? ' ¡Esquiva los meteoritos!' : ' ¡Sal de los círculos malditos!') : ''}
         <br />
         Recoge ❤ vida, ⚡ energía y ⬆ poder (más daño).
         <br />

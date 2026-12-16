@@ -38,6 +38,7 @@ import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS,
 import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
 import { Stage } from './Stage';
+import { MAP_ORDER, MAPS, type MapId } from '@/game/maps';
 import { Expedition } from './Expedition';
 import { TYPE_MODS } from '@/game/expedition';
 import { ItemIcon } from './ItemIcon';
@@ -57,6 +58,7 @@ export function GotchiGame() {
 
   const [wallet, setWallet] = useState<Wallet>(newWallet);
   const [exploring, setExploring] = useState(false);
+  const [mapId, setMapId] = useState<MapId>('normal');
   const [roster, setRoster] = useState<Roster | null>(null);
   const [eggPick, setEggPick] = useState(false); // eligiendo el tipo del huevo de 1000
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -737,8 +739,30 @@ export function GotchiGame() {
         <Sheet title="Expedición" onClose={() => setModal(null)}>
           <p>
             {species.name} sale a explorar: un mapa infinito con enemigos. Muévelo con el pulgar izquierdo; él ataca solo.
-            Recoge las monedas que sueltan los enemigos y supera 3 oleadas, cada una con su jefe.
+            Recoge las monedas que sueltan los enemigos y supera las oleadas, cada una con su jefe.
           </p>
+          <div className="maps" role="radiogroup" aria-label="Elige un mapa">
+            {MAP_ORDER.map((id) => {
+              const m = MAPS[id];
+              return (
+                <button key={id} role="radio" aria-checked={mapId === id} className={`map-card ${mapId === id ? 'on' : ''}`} style={{ ['--accent' as string]: m.accent }} onClick={() => setMapId(id)}>
+                  <span className="map-ico" aria-hidden>{m.emoji}</span>
+                  <span className="map-body">
+                    <b>
+                      {m.name} <span className="map-stars" aria-label={`Dificultad ${m.stars} de 3`}>{'★'.repeat(m.stars)}{'☆'.repeat(3 - m.stars)}</span>
+                    </b>
+                    <span className="map-desc">{m.blurb}</span>
+                    <span className="map-tags">
+                      <i>{m.id === 'normal' ? 'Normal' : m.id === 'dificil' ? 'Difícil' : 'Extremo'}</i>
+                      <i>🪙 ×{m.coinMul}</i>
+                      <i>⭐ XP ×{m.xpMul}</i>
+                      <i>Nv. {m.recLevel}+</i>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           <ul className="rules">
             <li>
               ⭐ Nivel {xpInfo.lvl}: +{Math.round((levelBonus(xpInfo.lvl) - 1) * 100)} % de vida y daño. Ganas XP por enemigos y oleadas.
@@ -749,15 +773,15 @@ export function GotchiGame() {
             <li>
               {type.emoji} {TYPE_MODS[species.type]?.role ?? 'Básico'}: {TYPE_MODS[species.type]?.label ?? 'ataque básico'}. Especial: {TYPE_MODS[species.type]?.special.name ?? '—'}.
             </li>
-            <li>Si superas las 3 oleadas, te llevas todas las monedas; si te derrotan, la mitad. Por el mapa salen objetos de vida, energía y poder.</li>
+            <li>Si superas las {MAPS[mapId].waves.length} oleadas, te llevas todas las monedas; si te derrotan, la mitad. Por el mapa salen objetos de vida, energía y poder.</li>
           </ul>
           <button className="btn primary wide" onClick={startExplore}>
-            🗺️ ¡Salir de expedición!
+            🗺️ ¡Salir a {MAPS[mapId].name}!
           </button>
         </Sheet>
       )}
 
-      {exploring && <Expedition speciesId={pet.speciesId} level={levelOf(pet.xp)} onFinish={finishExplore} />}
+      {exploring && <Expedition speciesId={pet.speciesId} level={levelOf(pet.xp)} mapId={mapId} onFinish={finishExplore} />}
 
       {modal === 'shop' && (
         <Sheet title="Tienda" onClose={() => setModal(null)}>
