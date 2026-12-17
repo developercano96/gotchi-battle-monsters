@@ -35,7 +35,7 @@ import { FOODS, TOYS, type FoodItem, type ToyItem } from '@/game/items';
 import { clearLocalGame, loadRoster, loadWallet, resetLocalOnce, saveRoster, saveWallet } from '@/game/storage';
 import { claimLogin, logout, me, pull, push, startLogin, type Profile, type Snapshot } from '@/game/cloud';
 import { advanceOthers, canAddEgg, EGG_CHOOSE_PRICE, EGG_RANDOM_PRICE, HATCH_MS, MAX_GOTCHIS, newEgg, newRoster, type Roster } from '@/game/roster';
-import { addCoins, buyToy, hasToy, newWallet, pay, type Wallet } from '@/game/wallet';
+import { addCoins, newWallet, pay, type Wallet } from '@/game/wallet';
 import { Sprite } from './Sprite';
 import { Stage } from './Stage';
 import { MAP_ORDER, MAPS, type MapId } from '@/game/maps';
@@ -43,7 +43,7 @@ import { Expedition } from './Expedition';
 import { TYPE_MODS } from '@/game/expedition';
 import { ItemIcon } from './ItemIcon';
 
-type Modal = null | 'status' | 'food' | 'toys' | 'shop' | 'explore' | 'debug' | 'gotchis' | 'account';
+type Modal = null | 'status' | 'food' | 'toys' | 'explore' | 'debug' | 'gotchis' | 'account';
 const SPEEDS = [1, 60, 600, 3600];
 const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
@@ -51,6 +51,7 @@ export function GotchiGame() {
   const [pet, setPet] = useState<Pet | null>(null);
   const [speed, setSpeed] = useState(1);
   const [modal, setModal] = useState<Modal>(null);
+  const [levelModal, setLevelModal] = useState<{ level: number; coins: number; name: string } | null>(null);
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const [anim, setAnim] = useState<StageAction | null>(null);
   // Sustituir al Gotchi actual pierde la partida: siempre se confirma.
@@ -299,6 +300,8 @@ export function GotchiGame() {
     let coins = 0;
     for (let l = a + 1; l <= b; l++) coins += levelCoins(l);
     commitWallet(addCoins(walletRef.current, coins));
+    setLevelModal({ level: b, coins, name: speciesOf(after.speciesId).name });
+    navigator.vibrate?.([20, 40, 20, 40, 60]);
     return `⭐ ¡Nivel ${b}! +${coins} monedas.`;
   };
 
@@ -327,13 +330,6 @@ export function GotchiGame() {
     // Solo se cobra si el Gotchi se lo come (si está lleno o dormido, no se gasta nada).
     if (r?.ok && food.price > 0) commitWallet(pay(w, food.price) ?? w);
     play(r?.ok ? 'eat' : 'refuse', { itemId: food.id });
-  };
-
-  const doBuyToy = (toy: ToyItem) => {
-    const r = buyToy(walletRef.current, toy.id);
-    if (r.ok) commitWallet(r.wallet);
-    say(r.msg);
-    navigator.vibrate?.(r.ok ? 12 : [30, 40, 30]);
   };
 
   const doClean = () => {
@@ -372,7 +368,16 @@ export function GotchiGame() {
       return;
     }
     setModal(null);
-    run((p) => finishPlay(p, toy));
+    const w = walletRef.current;
+    if (toy.price > w.coins) {
+      say(`No tienes monedas para jugar con ${toy.name} (${toy.price} monedas). Prueba con la Pelota, que es gratis.`);
+      navigator.vibrate?.([30, 40, 30]);
+      play('refuse');
+      return;
+    }
+    const r = run((p) => finishPlay(p, toy));
+    // Como la comida: solo se cobra si el Gotchi juega de verdad.
+    if (r?.ok && toy.price > 0) commitWallet(pay(w, toy.price) ?? w);
     play('play', { itemId: toy.id });
   };
 
@@ -509,9 +514,9 @@ export function GotchiGame() {
           <button className="coins" aria-label="Tus Gotchis" onClick={() => { setEggPick(false); setModal('gotchis'); }}>
             🐣 {roster?.slots.length ?? 1}/{MAX_GOTCHIS}
           </button>
-          <button className="coins" aria-label={`${wallet.coins} monedas. Abrir tienda`} onClick={() => setModal('shop')}>
+          <span className="coins" aria-label={`${wallet.coins} monedas`}>
             <Coin /> {wallet.coins}
-          </button>
+          </span>
         </div>
       </header>
 
@@ -576,7 +581,6 @@ export function GotchiGame() {
         <ActionBtn icon={pet.sleeping ? '☀️' : '💡'} label={pet.sleeping ? 'Despertar' : 'Luz'} onClick={doSleep} />
         <ActionBtn icon="💊" label="Medicina" onClick={doMedicine} />
         <ActionBtn icon="☝️" label="Regañar" onClick={doScold} />
-        <ActionBtn icon="🛒" label="Tienda" onClick={() => setModal('shop')} />
         <ActionBtn icon="🗺️" label="Explorar" onClick={openExplore} />
         <ActionBtn icon="📊" label="Estado" onClick={() => setModal('status')} />
         <ActionBtn icon="⚙️" label="Pruebas" onClick={() => setModal('debug')} />
@@ -609,19 +613,17 @@ export function GotchiGame() {
 
       {modal === 'toys' && (
         <Sheet title="¿Con qué juega?" onClose={() => setModal(null)}>
+          <p className="wallet-line">Tienes <Coin /> {wallet.coins}. Los juguetes se pagan cada vez que juega.</p>
           <div className="items">
-            {TOYS.filter((t) => hasToy(wallet, t.id)).map((t) => (
-              <button key={t.id} className="item" onClick={() => pickToy(t)}>
+            {TOYS.map((t) => (
+              <button key={t.id} className={`item ${t.price > wallet.coins ? 'short' : ''}`} onClick={() => pickToy(t)}>
                 <ItemIcon id={t.id} className="item-icon" />
                 <span className="item-name">{t.name}</span>
                 <span className="item-fx">{toyEffect(t)}</span>
+                <span className="price">{t.price === 0 ? 'Gratis' : <><Coin /> {t.price}</>}</span>
               </button>
             ))}
           </div>
-          <p className="muted">¿Quieres juguetes mejores? Cómpralos en la Tienda.</p>
-          <button className="btn ghost wide" onClick={() => setModal('shop')}>
-            🛒 Ir a la tienda
-          </button>
         </Sheet>
       )}
 
@@ -781,31 +783,20 @@ export function GotchiGame() {
         </Sheet>
       )}
 
-      {exploring && <Expedition speciesId={pet.speciesId} level={levelOf(pet.xp)} mapId={mapId} onFinish={finishExplore} />}
-
-      {modal === 'shop' && (
-        <Sheet title="Tienda" onClose={() => setModal(null)}>
-          <p className="wallet-line">Tienes <Coin /> {wallet.coins}</p>
-          <h3>Juguetes</h3>
-          <div className="items">
-            {TOYS.map((t) => {
-              const owned = hasToy(wallet, t.id);
-              const short = !owned && t.price > wallet.coins;
-              return (
-                <button key={t.id} className={`item ${owned ? 'owned' : ''} ${short ? 'short' : ''}`} onClick={() => doBuyToy(t)} disabled={owned}>
-                  <ItemIcon id={t.id} className="item-icon" />
-                  <span className="item-name">{t.name}</span>
-                  <span className="item-fx">{toyEffect(t)}</span>
-                  <span className="price">{owned ? '✔ Lo tienes' : <><Coin /> {t.price}</>}</span>
-                </button>
-              );
-            })}
+      {levelModal && (
+        <Sheet title="¡Subes de nivel!" onClose={() => setLevelModal(null)}>
+          <div className="levelup">
+            <div className="levelup-star" aria-hidden>⭐</div>
+            <p className="levelup-lvl">{levelModal.name} ha llegado al <b>nivel {levelModal.level}</b></p>
+            <p className="levelup-prize">Premio: <Coin /> <b>+{levelModal.coins}</b> monedas</p>
+            <button className="btn primary wide" onClick={() => setLevelModal(null)}>
+              ¡Genial!
+            </button>
           </div>
-          <p className="muted">
-            Los juguetes se compran una sola vez. La comida no se compra aquí: se paga al dársela a tu Gotchi (la manzana es gratis).
-          </p>
         </Sheet>
       )}
+
+      {exploring && <Expedition speciesId={pet.speciesId} level={levelOf(pet.xp)} mapId={mapId} onFinish={finishExplore} />}
 
       {modal === 'status' && (
         <Sheet title="Estado" onClose={() => setModal(null)}>

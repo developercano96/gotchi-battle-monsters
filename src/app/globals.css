@@ -858,3 +858,10 @@ button.slot { cursor: pointer; }
 .map-desc { font-size: 12px; opacity: 0.85; }
 .map-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .map-tags i { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); }
+
+/* Ventana de subida de nivel */
+.levelup { text-align: center; display: grid; gap: 10px; padding: 6px 0 4px; }
+.levelup-star { font-size: 56px; line-height: 1; animation: levelup-pop 0.6s ease-out; }
+.levelup-lvl { margin: 0; font-size: 1.05rem; }
+.levelup-prize { margin: 0; font-size: 1.1rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@keyframes levelup-pop { 0% { transform: scale(0.2) rotate(-30deg); opacity: 0; } 70% { transform: scale(1.25) rotate(8deg); opacity: 1; } 100% { transform: scale(1) rotate(0); } }

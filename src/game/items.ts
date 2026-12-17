@@ -1,5 +1,5 @@
 // Reglas de los objetos (qué hacen y cuánto cuestan). La comida se paga cada vez que se ofrece;
-// los juguetes se compran una vez en la tienda (ver wallet.ts). Lo básico es gratis.
+// los juguetes se pagan cada vez que se juega con ellos. Lo básico es gratis.
 // El arte pixel de cada uno vive en src/sprites/items.js, con el mismo `id`.
 
 export interface FoodItem {
@@ -16,7 +16,7 @@ export interface FoodItem {
 export interface ToyItem {
   id: string;
   name: string;
-  /** Monedas para comprarlo en la tienda (una sola vez; 0 = ya lo tienes de inicio). */
+  /** Monedas por cada vez que se juega con él (0 = gratis). */
   price: number;
   /** Alegría extra al jugar con él. */
   happiness: number;
@@ -41,11 +41,11 @@ export const FOODS: FoodItem[] = [
 
 export const TOYS: ToyItem[] = [
   { id: 'ball', name: 'Pelota', price: 0, happiness: 0, energy: 0 },
-  { id: 'duck', name: 'Patito', price: 20, happiness: 5, energy: 0 },
-  { id: 'blocks', name: 'Cubos', price: 25, happiness: 8, energy: -2 },
-  { id: 'top', name: 'Peonza', price: 30, happiness: 10, energy: 0 },
-  { id: 'teddy', name: 'Peluche', price: 40, happiness: 12, energy: -6 },
-  { id: 'console', name: 'Consola', price: 80, happiness: 20, energy: 4 },
+  { id: 'duck', name: 'Patito', price: 3, happiness: 5, energy: 0 },
+  { id: 'blocks', name: 'Cubos', price: 4, happiness: 8, energy: -2 },
+  { id: 'top', name: 'Peonza', price: 5, happiness: 10, energy: 0 },
+  { id: 'teddy', name: 'Peluche', price: 7, happiness: 12, energy: -6 },
+  { id: 'console', name: 'Consola', price: 12, happiness: 20, energy: 4 },
 ];
 
 export const foodById = (id: string) => FOODS.find((f) => f.id === id);
