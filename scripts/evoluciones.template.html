@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evoluciones de los Gotchi · Gotchi Battle Monsters</title>
+<style>
+:root{--bg:#12102b;--card:#1c1942;--card2:#2b2766;--txt:#eceaff;--mut:#a9a5d4;--ok:#5fd38d;--warn:#ffb24a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,sans-serif;padding:14px;max-width:1200px;margin-inline:auto}
+h1{font-size:1.3rem;margin:4px 0 2px}p.sub{margin:0 0 12px;color:var(--mut);font-size:.88rem}
+.bar{position:sticky;top:0;z-index:5;display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;background:#241f55;padding:10px 12px;border-radius:12px;margin-bottom:14px;box-shadow:0 4px 14px #0008}
+.bar label{display:flex;gap:6px;align-items:center;font-size:.85rem}
+.bar .stat{font-size:.85rem;color:var(--mut)}.bar .stat b{color:var(--txt)}
+button,select{font:inherit;color:var(--txt);background:var(--card2);border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{background:#3b3790}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:var(--card);border-radius:14px;padding:10px 12px;border-bottom:4px solid #0d0b22}
+.card.done{border-bottom-color:var(--ok)}
+.card h2{margin:0;font-size:1.02rem;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.t{font-size:.72rem;background:var(--card2);border-radius:6px;padding:1px 7px;color:#cfc9ff;font-weight:400}
+.stage{display:flex;justify-content:center;align-items:flex-end;background:#3d3a63;border-radius:10px;padding:8px;margin:8px 0;min-height:60px}
+canvas{image-rendering:pixelated;display:block}.card{overflow:hidden;min-width:0}
+.slots{display:grid;gap:6px}
+.slot{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;font-size:.82rem}
+.slot select{width:100%}
+.chain{display:flex;align-items:flex-end;justify-content:center;gap:4px;margin-top:8px;padding:8px 4px;background:#15123a;border-radius:10px}
+.chain .arrow{color:var(--mut);align-self:center}
+.chain .new{display:flex;align-items:center;justify-content:center;border:2px dashed #6b66b8;border-radius:8px;color:var(--mut);font-size:.72rem;text-align:center}
+.note{font-size:.76rem;color:var(--warn);margin-top:6px}
+.out{background:#15123a;border-radius:10px;padding:10px;margin-top:16px;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;display:none}
+</style></head><body>
+<h1>Evoluciones de los Gotchi</h1>
+<p class="sub">Cada Gotchi tiene tres formas. Para cada uno elige su <b>1ª evolución</b> y su <b>2ª evolución</b>: o bien otro Gotchi que ya tenemos (lo intercalamos en la línea) o <b>➕ Nueva</b> (hay que dibujarla). Abajo de cada tarjeta ves la línea completa con el tamaño creciendo, para juzgar si encaja. Lo que marques se guarda en este navegador.</p>
+<div class="bar">
+<label>Tamaño <input type="range" id="zoom" min="2" max="5" value="3"></label>
+<label>Tipo <select id="ftype"><option value="">Todos</option></select></label>
+<label><input type="checkbox" id="fopen"> Solo sin decidir</label>
+<span class="stat" id="stats"></span>
+<button id="copy">📋 Copiar resumen</button>
+<button id="reset">Borrar todo</button>
+</div>
+<div class="grid" id="grid"></div>
+<div class="out" id="out"></div>
+<script>
+const DATA = /*DATA*/;
+const TYPES = /*TYPES*/;
+const KEY = 'gotchi:evoluciones:v1';
+let sel = {}; try { sel = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+const save = () => localStorage.setItem(KEY, JSON.stringify(sel));
+const byId = Object.fromEntries(DATA.map((d) => [d.id, d]));
+
+// Dibuja el sprite recortado a su caja en un canvas
+function sprite(d, scale) {
+  const c = document.createElement('canvas');
+  c.width = d.w; c.height = d.h;
+  c.style.width = d.w * scale + 'px'; c.style.height = 'auto'; c.style.maxWidth = '100%';
+  const g = c.getContext('2d');
+  d.rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { const ch = row[x]; if (ch !== '.') { g.fillStyle = d.pal[ch]; g.fillRect(x, y, 1, 1); } } });
+  return c;
+}
+const getSel = (id) => sel[id] || { a: '', b: '' };
+const label = (v) => (v === 'new' ? '➕ Nueva' : v ? byId[v].name : '');
+
+function chain(d, zoom) {
+  const wrap = document.createElement('div'); wrap.className = 'chain';
+  const s = getSel(d.id);
+  const part = (v, k) => {
+    const scale = zoom * (0.4 + 0.18 * k); // 1ª forma más pequeña, 3ª más grande
+    if (v && v !== 'new') { const c = sprite(byId[v], scale); c.title = byId[v].name; return c; }
+    const n = document.createElement('div'); n.className = 'new';
+    n.style.width = 64 * scale * 0.6 + 'px'; n.style.height = 64 * scale * 0.6 + 'px';
+    n.textContent = v === 'new' ? 'Nueva' : '¿?';
+    return n;
+  };
+  const arrow = () => { const a = document.createElement('span'); a.className = 'arrow'; a.textContent = '→'; return a; };
+  wrap.append(part(d.id, 0), arrow(), part(s.a, 1), arrow(), part(s.b, 2));
+  return wrap;
+}
+
+function render() {
+  const zoom = +document.getElementById('zoom').value;
+  const ft = document.getElementById('ftype').value;
+  const onlyOpen = document.getElementById('fopen').checked;
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  // Quién ya es evolución de quién (para avisar de repetidos)
+  const parents = {};
+  for (const id in sel) for (const k of ['a', 'b']) { const v = sel[id][k]; if (v && v !== 'new') (parents[v] = parents[v] || []).push(+id); }
+  let done = 0, nuevas = 0, reus = 0;
+  for (const d of DATA) {
+    const s = getSel(d.id);
+    const ok = s.a && s.b;
+    if (ok) done++;
+    for (const v of [s.a, s.b]) { if (v === 'new') nuevas++; else if (v) reus++; }
+    if ((ft && d.type !== ft) || (onlyOpen && ok)) continue;
+    const card = document.createElement('div'); card.className = 'card' + (ok ? ' done' : '');
+    const h = document.createElement('h2'); h.innerHTML = '<span>' + d.id + '. ' + d.name + '</span><span class="t">' + TYPES[d.type].emoji + ' ' + TYPES[d.type].label + '</span>';
+    const st = document.createElement('div'); st.className = 'stage'; st.append(sprite(d, zoom * 1.1));
+    const slots = document.createElement('div'); slots.className = 'slots';
+    for (const [k, txt] of [['a', '1ª evolución'], ['b', '2ª evolución']]) {
+      const row = document.createElement('label'); row.className = 'slot'; row.append(txt);
+      const se = document.createElement('select');
+      se.innerHTML = '<option value="">— sin decidir —</option><option value="new">➕ Nueva (por dibujar)</option>' +
+        Object.keys(TYPES).map((t) => '<optgroup label="' + TYPES[t].label + '">' + DATA.filter((x) => x.type === t && x.id !== d.id).map((x) => '<option value="' + x.id + '">' + x.name + '</option>').join('') + '</optgroup>').join('');
+      se.value = s[k] || '';
+      se.onchange = () => { sel[d.id] = { ...getSel(d.id), [k]: se.value }; save(); render(); };
+      row.append(se); slots.append(row);
+    }
+    card.append(h, st, slots, chain(d, zoom));
+    const p = parents[d.id];
+    if (p) { const n = document.createElement('div'); n.className = 'note'; n.textContent = (p.length > 1 ? '⚠ Es evolución de varios: ' : 'Ya es evolución de: ') + p.map((i) => byId[i].name).join(', '); card.append(n); }
+    grid.append(card);
+  }
+  document.getElementById('stats').innerHTML = 'Decididos <b>' + done + '/' + DATA.length + '</b> · Reutilizados <b>' + reus + '</b> · Nuevos por dibujar <b>' + nuevas + '</b>';
+}
+
+document.getElementById('ftype').innerHTML += Object.keys(TYPES).map((t) => '<option value="' + t + '">' + TYPES[t].emoji + ' ' + TYPES[t].label + '</option>').join('');
+for (const id of ['zoom', 'ftype', 'fopen']) document.getElementById(id).oninput = render;
+document.getElementById('reset').onclick = () => { if (confirm('¿Borrar todas las elecciones?')) { sel = {}; save(); render(); } };
+document.getElementById('copy').onclick = () => {
+  const out = document.getElementById('out');
+  const text = DATA.map((d) => { const s = getSel(d.id); return d.id + '. ' + d.name + ' → 1ª: ' + (label(s.a) || '?') + ' · 2ª: ' + (label(s.b) || '?'); }).join('\n');
+  out.textContent = text; out.style.display = 'block';
+  navigator.clipboard?.writeText(text).catch(() => {});
+  document.getElementById('copy').textContent = '✔ Copiado (también abajo)';
+  setTimeout(() => (document.getElementById('copy').textContent = '📋 Copiar resumen'), 2500);
+};
+render();
+</script></body></html>
