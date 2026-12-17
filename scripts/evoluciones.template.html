@@ -9,26 +9,33 @@ h1{font-size:1.3rem;margin:4px 0 2px}p.sub{margin:0 0 12px;color:var(--mut);font
 .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;background:#241f55;padding:10px 12px;border-radius:12px;margin-bottom:14px;box-shadow:0 4px 14px #0008}
 .bar label{display:flex;gap:6px;align-items:center;font-size:.85rem}
 .bar .stat{font-size:.85rem;color:var(--mut)}.bar .stat b{color:var(--txt)}
-button,select{font:inherit;color:var(--txt);background:var(--card2);border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
-button:hover{background:#3b3790}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.card{background:var(--card);border-radius:14px;padding:10px 12px;border-bottom:4px solid #0d0b22}
+button,select,textarea{font:inherit;color:var(--txt);background:var(--card2);border:0;border-radius:8px;padding:6px 10px}
+button{cursor:pointer}button:hover{background:#3b3790}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border-radius:14px;padding:10px 12px;border-bottom:4px solid #0d0b22;overflow:hidden;min-width:0}
 .card.done{border-bottom-color:var(--ok)}
 .card h2{margin:0;font-size:1.02rem;display:flex;gap:8px;align-items:center;justify-content:space-between}
 .t{font-size:.72rem;background:var(--card2);border-radius:6px;padding:1px 7px;color:#cfc9ff;font-weight:400}
 .stage{display:flex;justify-content:center;align-items:flex-end;background:#3d3a63;border-radius:10px;padding:8px;margin:8px 0;min-height:60px}
-canvas{image-rendering:pixelated;display:block}.card{overflow:hidden;min-width:0}
-.slots{display:grid;gap:6px}
-.slot{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;font-size:.82rem}
+canvas{image-rendering:pixelated;display:block}
+.me{display:flex;gap:6px;align-items:center;font-size:.85rem;margin-bottom:8px}
+.me .seg{display:flex;gap:4px;flex:1}
+.me .seg button{flex:1;padding:6px 4px;font-size:.82rem}
+.me .seg button.on{background:#6c5ce7;font-weight:600}
+.slot{background:#15123a;border-radius:10px;padding:8px;margin-top:6px}
+.slot .hd{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;font-size:.82rem;margin-bottom:6px}
 .slot select{width:100%}
+.slot textarea{width:100%;min-height:64px;resize:vertical;font-size:.82rem;background:#241f55}
+.slot textarea::placeholder{color:#7c78b0}
 .chain{display:flex;align-items:flex-end;justify-content:center;gap:4px;margin-top:8px;padding:8px 4px;background:#15123a;border-radius:10px}
 .chain .arrow{color:var(--mut);align-self:center}
 .chain .new{display:flex;align-items:center;justify-content:center;border:2px dashed #6b66b8;border-radius:8px;color:var(--mut);font-size:.72rem;text-align:center}
+.chain .cur{outline:2px solid #6c5ce7;outline-offset:2px;border-radius:4px}
 .note{font-size:.76rem;color:var(--warn);margin-top:6px}
 .out{background:#15123a;border-radius:10px;padding:10px;margin-top:16px;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;display:none}
 </style></head><body>
 <h1>Evoluciones de los Gotchi</h1>
-<p class="sub">Cada Gotchi tiene tres formas. Para cada uno elige su <b>1ª evolución</b> y su <b>2ª evolución</b>: o bien otro Gotchi que ya tenemos (lo intercalamos en la línea) o <b>➕ Nueva</b> (hay que dibujarla). Abajo de cada tarjeta ves la línea completa con el tamaño creciendo, para juzgar si encaja. Lo que marques se guarda en este navegador.</p>
+<p class="sub">Cada Gotchi tiene tres formas. Primero marca <b>qué forma es el que ya tenemos</b> (1ª, 2ª o 3ª). Luego rellena las <b>otras dos formas</b> de su línea: elige otro Gotchi que ya tenemos (lo intercalamos) o <b>➕ Nueva</b> (hay que dibujarla), y en el cuadro de texto cuéntame cómo quieres el diseño. Abajo de cada tarjeta ves la línea completa con el tamaño creciendo. Todo se guarda en este navegador.</p>
 <div class="bar">
 <label>Tamaño <input type="range" id="zoom" min="2" max="5" value="3"></label>
 <label>Tipo <select id="ftype"><option value="">Todos</option></select></label>
@@ -42,12 +49,19 @@ canvas{image-rendering:pixelated;display:block}.card{overflow:hidden;min-width:0
 <script>
 const DATA = /*DATA*/;
 const TYPES = /*TYPES*/;
-const KEY = 'gotchi:evoluciones:v1';
+const KEY = 'gotchi:evoluciones:v2';
 let sel = {}; try { sel = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
 const save = () => localStorage.setItem(KEY, JSON.stringify(sel));
 const byId = Object.fromEntries(DATA.map((d) => [d.id, d]));
+const ORD = ['', '1ª', '2ª', '3ª'];
 
-// Dibuja el sprite recortado a su caja en un canvas
+// Estado de un Gotchi: f = forma que es el actual (1..3), p[k] = { v: id | 'new' | '', n: texto } para las otras formas
+const get = (id) => sel[id] || { f: 0, p: {} };
+const others = (f) => [1, 2, 3].filter((k) => k !== f);
+const slot = (s, k) => (s.p && s.p[k]) || { v: '', n: '' };
+const label = (v) => (v === 'new' ? 'Nueva' : v ? byId[v].name : '');
+const complete = (s) => s.f && others(s.f).every((k) => slot(s, k).v);
+
 function sprite(d, scale) {
   const c = document.createElement('canvas');
   c.width = d.w; c.height = d.h;
@@ -56,22 +70,26 @@ function sprite(d, scale) {
   d.rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { const ch = row[x]; if (ch !== '.') { g.fillStyle = d.pal[ch]; g.fillRect(x, y, 1, 1); } } });
   return c;
 }
-const getSel = (id) => sel[id] || { a: '', b: '' };
-const label = (v) => (v === 'new' ? '➕ Nueva' : v ? byId[v].name : '');
 
-function chain(d, zoom) {
+function chain(d, s, zoom) {
   const wrap = document.createElement('div'); wrap.className = 'chain';
-  const s = getSel(d.id);
-  const part = (v, k) => {
-    const scale = zoom * (0.4 + 0.18 * k); // 1ª forma más pequeña, 3ª más grande
-    if (v && v !== 'new') { const c = sprite(byId[v], scale); c.title = byId[v].name; return c; }
-    const n = document.createElement('div'); n.className = 'new';
-    n.style.width = 64 * scale * 0.6 + 'px'; n.style.height = 64 * scale * 0.6 + 'px';
-    n.textContent = v === 'new' ? 'Nueva' : '¿?';
-    return n;
-  };
   const arrow = () => { const a = document.createElement('span'); a.className = 'arrow'; a.textContent = '→'; return a; };
-  wrap.append(part(d.id, 0), arrow(), part(s.a, 1), arrow(), part(s.b, 2));
+  for (let k = 1; k <= 3; k++) {
+    const scale = zoom * (0.4 + 0.18 * (k - 1)); // 1ª forma más pequeña, 3ª más grande
+    let el;
+    if (k === s.f) { el = sprite(d, scale); el.classList.add('cur'); el.title = d.name + ' (actual)'; }
+    else {
+      const v = s.f ? slot(s, k).v : '';
+      if (v && v !== 'new') { el = sprite(byId[v], scale); el.title = byId[v].name; }
+      else {
+        el = document.createElement('div'); el.className = 'new';
+        el.style.width = 64 * scale * 0.6 + 'px'; el.style.height = 64 * scale * 0.6 + 'px';
+        el.textContent = v === 'new' ? 'Nueva' : '¿?';
+      }
+    }
+    if (k > 1) wrap.append(arrow());
+    wrap.append(el);
+  }
   return wrap;
 }
 
@@ -81,43 +99,68 @@ function render() {
   const onlyOpen = document.getElementById('fopen').checked;
   const grid = document.getElementById('grid');
   grid.innerHTML = '';
-  // Quién ya es evolución de quién (para avisar de repetidos)
+  // Qué Gotchi ya es forma de la línea de otro (para avisar de repetidos)
   const parents = {};
-  for (const id in sel) for (const k of ['a', 'b']) { const v = sel[id][k]; if (v && v !== 'new') (parents[v] = parents[v] || []).push(+id); }
+  for (const id in sel) for (const k of others(sel[id].f)) { const v = slot(sel[id], k).v; if (v && v !== 'new') (parents[v] = parents[v] || []).push(+id); }
   let done = 0, nuevas = 0, reus = 0;
   for (const d of DATA) {
-    const s = getSel(d.id);
-    const ok = s.a && s.b;
+    const s = get(d.id);
+    const ok = complete(s);
     if (ok) done++;
-    for (const v of [s.a, s.b]) { if (v === 'new') nuevas++; else if (v) reus++; }
+    if (s.f) for (const k of others(s.f)) { const v = slot(s, k).v; if (v === 'new') nuevas++; else if (v) reus++; }
     if ((ft && d.type !== ft) || (onlyOpen && ok)) continue;
     const card = document.createElement('div'); card.className = 'card' + (ok ? ' done' : '');
     const h = document.createElement('h2'); h.innerHTML = '<span>' + d.id + '. ' + d.name + '</span><span class="t">' + TYPES[d.type].emoji + ' ' + TYPES[d.type].label + '</span>';
     const st = document.createElement('div'); st.className = 'stage'; st.append(sprite(d, zoom * 1.1));
-    const slots = document.createElement('div'); slots.className = 'slots';
-    for (const [k, txt] of [['a', '1ª evolución'], ['b', '2ª evolución']]) {
-      const row = document.createElement('label'); row.className = 'slot'; row.append(txt);
+
+    const me = document.createElement('div'); me.className = 'me'; me.append('Este es la');
+    const seg = document.createElement('div'); seg.className = 'seg';
+    for (const k of [1, 2, 3]) {
+      const b = document.createElement('button'); b.textContent = ORD[k] + ' forma'; if (s.f === k) b.className = 'on';
+      b.onclick = () => { sel[d.id] = { ...get(d.id), f: k }; save(); render(); };
+      seg.append(b);
+    }
+    me.append(seg);
+    card.append(h, st, me);
+
+    if (s.f) for (const k of others(s.f)) {
+      const sl = slot(s, k);
+      const box = document.createElement('div'); box.className = 'slot';
+      const hd = document.createElement('label'); hd.className = 'hd'; hd.append(ORD[k] + ' forma');
       const se = document.createElement('select');
       se.innerHTML = '<option value="">— sin decidir —</option><option value="new">➕ Nueva (por dibujar)</option>' +
         Object.keys(TYPES).map((t) => '<optgroup label="' + TYPES[t].label + '">' + DATA.filter((x) => x.type === t && x.id !== d.id).map((x) => '<option value="' + x.id + '">' + x.name + '</option>').join('') + '</optgroup>').join('');
-      se.value = s[k] || '';
-      se.onchange = () => { sel[d.id] = { ...getSel(d.id), [k]: se.value }; save(); render(); };
-      row.append(se); slots.append(row);
+      se.value = sl.v || '';
+      const upd = (patch) => { const cur = get(d.id); sel[d.id] = { ...cur, p: { ...cur.p, [k]: { ...slot(cur, k), ...patch } } }; save(); };
+      se.onchange = () => { upd({ v: se.value }); render(); };
+      hd.append(se);
+      const ta = document.createElement('textarea');
+      ta.placeholder = 'Cómo quieres el diseño de la ' + ORD[k] + ' forma de ' + d.name + '…';
+      ta.value = sl.n || '';
+      ta.oninput = () => upd({ n: ta.value }); // sin re-render para no perder el foco
+      box.append(hd, ta); card.append(box);
     }
-    card.append(h, st, slots, chain(d, zoom));
+    else { const n = document.createElement('div'); n.className = 'note'; n.style.color = 'var(--mut)'; n.textContent = 'Marca arriba qué forma es para rellenar las otras dos.'; card.append(n); }
+
+    card.append(chain(d, s, zoom));
     const p = parents[d.id];
-    if (p) { const n = document.createElement('div'); n.className = 'note'; n.textContent = (p.length > 1 ? '⚠ Es evolución de varios: ' : 'Ya es evolución de: ') + p.map((i) => byId[i].name).join(', '); card.append(n); }
+    if (p) { const n = document.createElement('div'); n.className = 'note'; n.textContent = (p.length > 1 ? '⚠ Es forma de varias líneas: ' : 'Ya es forma de la línea de: ') + p.map((i) => byId[i].name).join(', '); card.append(n); }
     grid.append(card);
   }
-  document.getElementById('stats').innerHTML = 'Decididos <b>' + done + '/' + DATA.length + '</b> · Reutilizados <b>' + reus + '</b> · Nuevos por dibujar <b>' + nuevas + '</b>';
+  document.getElementById('stats').innerHTML = 'Completos <b>' + done + '/' + DATA.length + '</b> · Reutilizados <b>' + reus + '</b> · Nuevos por dibujar <b>' + nuevas + '</b>';
 }
 
 document.getElementById('ftype').innerHTML += Object.keys(TYPES).map((t) => '<option value="' + t + '">' + TYPES[t].emoji + ' ' + TYPES[t].label + '</option>').join('');
 for (const id of ['zoom', 'ftype', 'fopen']) document.getElementById(id).oninput = render;
-document.getElementById('reset').onclick = () => { if (confirm('¿Borrar todas las elecciones?')) { sel = {}; save(); render(); } };
+document.getElementById('reset').onclick = () => { if (confirm('¿Borrar todas las elecciones y notas?')) { sel = {}; save(); render(); } };
 document.getElementById('copy').onclick = () => {
   const out = document.getElementById('out');
-  const text = DATA.map((d) => { const s = getSel(d.id); return d.id + '. ' + d.name + ' → 1ª: ' + (label(s.a) || '?') + ' · 2ª: ' + (label(s.b) || '?'); }).join('\n');
+  const text = DATA.map((d) => {
+    const s = get(d.id);
+    if (!s.f) return d.id + '. ' + d.name + ' → (sin decidir)';
+    const parts = others(s.f).map((k) => { const sl = slot(s, k); return '  · ' + ORD[k] + ' forma: ' + (label(sl.v) || '?') + (sl.n ? '\n      Diseño: ' + sl.n.replace(/\n/g, ' ') : ''); });
+    return d.id + '. ' + d.name + ' → es la ' + ORD[s.f] + ' forma\n' + parts.join('\n');
+  }).join('\n');
   out.textContent = text; out.style.display = 'block';
   navigator.clipboard?.writeText(text).catch(() => {});
   document.getElementById('copy').textContent = '✔ Copiado (también abajo)';
