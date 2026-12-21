@@ -1,3 +1,8 @@
+# Capturas y páginas generadas por los bocetos
+design/evoluciones/**/*
+!design/evoluciones/*.mjs
+!design/evoluciones/collect.jsonl
+
 node_modules
 out
 .next

@@ -1,0 +1,10 @@
+﻿import * as X from './out/expedition.mjs';
+const run = X.createRun('fuego', 1); run.energy = 100;
+const k = Object.keys(X.ENEMIES)[0];
+const a = { id: 1, kind: k, x: run.x + 90, y: run.y, hp: 1e6, maxHp: 1e6, flash: 0, vx: 0, vy: 0, speed: 0 };
+const b = { id: 2, kind: k, x: run.x - 160, y: run.y, hp: 1e6, maxHp: 1e6, flash: 0, vx: 0, vy: 0, speed: 0 };
+run.enemies.push(a, b);
+X.stepRun(run, 0.016, {x:0,y:0}, 300, true);
+const z = run.zones[0]; const x0 = z.x;
+for (let i = 0; i < 125; i++) X.stepRun(run, 0.016, {x:0,y:0}, 300, false);
+console.log('desplazamiento hacia el cercano (+x):', Math.round(run.zones[0].x - x0));

@@ -1,25 +1,25 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { drawCreature, SIZE } from '@/sprites/engine';
-import { speciesOf } from '@/game/engine';
+import { formArt, type Form } from '@/sprites/forms';
 
-/** Dibuja un Gotchi en un <canvas> de 64x64; el tamaño visible lo da el CSS (pixelado). */
-export function Sprite({ speciesId, className }: { speciesId: number; className?: string }) {
+/** Dibuja un Gotchi en un <canvas> a su tamaño real; el tamaño visible lo da el CSS (pixelado, object-fit). */
+export function Sprite({ speciesId, form = 1, className }: { speciesId: number; form?: Form; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    const { pixels } = drawCreature(speciesOf(speciesId));
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    pixels.forEach((color: string | null, i: number) => {
+    const { w, h, pixels } = formArt(speciesId, form);
+    canvas.width = w;
+    canvas.height = h;
+    pixels.forEach((color, i) => {
       if (!color) return;
       ctx.fillStyle = color;
-      ctx.fillRect(i % SIZE, Math.floor(i / SIZE), 1, 1);
+      ctx.fillRect(i % w, Math.floor(i / w), 1, 1);
     });
-  }, [speciesId]);
+  }, [speciesId, form]);
 
-  return <canvas ref={ref} width={SIZE} height={SIZE} className={className} aria-hidden />;
+  return <canvas ref={ref} className={className} aria-hidden />;
 }

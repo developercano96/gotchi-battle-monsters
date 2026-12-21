@@ -1,0 +1,895 @@
+// Lógica pura del minijuego "Expedición": arena 2D infinita vista desde arriba. El Gotchi se mueve
+// con un joystick y ataca solo al enemigo más cercano; los enemigos sueltan monedas y objetos.
+// Sin React ni canvas: `stepRun` avanza la simulación y el componente solo la dibuja.
+export const PLAYER_SPEED = 72; // px de juego por segundo
+export const PLAYER_R = 8;
+const BASE_HP = 100;
+const BASE_RANGE = 95;
+const BASE_COOLDOWN = 0.7;
+const BASE_DAMAGE = 10;
+const SHOT_SPEED = 180;
+const BASE_MAGNET = 30;
+const COLLECT_R = 11;
+const MAX_PICKUPS = 90;
+export const WAVES = [
+    { quota: 45, interval: 1.0, hpMul: 1, dmgMul: 1, bossHp: 320, maxEnemies: 36 },
+    { quota: 70, interval: 0.8, hpMul: 1.35, dmgMul: 1.08, bossHp: 520, maxEnemies: 44 },
+    { quota: 100, interval: 0.6, hpMul: 1.75, dmgMul: 1.2, bossHp: 800, maxEnemies: 52 },
+];
+export const TOTAL_WAVES = WAVES.length;
+/** Un jefe distinto por oleada (el sprite se elige con `Enemy.variant`). */
+export const BOSS_NAMES = ['Rey Slime', 'Conde Vampiro', 'Golem de Obsidiana'];
+const WAVE_BREAK = 3.5; // pausa entre oleadas
+const ITEM_EVERY = 7; // cada cuántos segundos aparece un objeto de ayuda en el mapa
+const POWER_STEP = 0.12; // +12 % de daño por cada objeto de poder
+export const MAX_POWER = 8;
+export const ENEMIES = {
+    slime: { hp: 20, speed: 28, damage: 5, radius: 9 },
+    bat: { hp: 12, speed: 52, damage: 5, radius: 8 },
+    brute: { hp: 60, speed: 19, damage: 12, radius: 11 },
+    boss: { hp: 320, speed: 17, damage: 20, radius: 21 },
+};
+// ───────────── Energía y ataque especial ─────────────
+export const ENERGY_MAX = 100;
+const ENERGY_START = 60;
+const ENERGY_REGEN = 6; // por segundo (no regenera mientras se mantiene un especial)
+const ENERGY_PER_KILL = 1.5;
+export const HOLD_MIN = 8; // energía mínima para empezar un especial "mantenido"
+export const TORRENT_LEN = 115;
+export const WHIRL_R = 44;
+export const DRAIN_R = 72;
+export const RADIANCE_R = 80; // radio del halo de luz
+export const RADIANCE_RAMP = 2.5; // segundos hasta el daño máximo manteniendo pulsado
+// Zarzas (planta): ramas que giran alrededor del Gotchi durante unos segundos.
+export const VINE_COUNT = 3;
+export const VINE_LEN = 54;
+export const VINE_TIME = 4;
+const VINE_SPIN = 5.5; // rad/s
+const VINE_HIT = 8; // daño por golpe (× multiplicador)
+const VINE_HIT_CD = 0.6; // cada enemigo puede recibir un golpe de rama cada tanto
+// Terremoto (tierra): zona fija que tiembla y daña a lo que hay dentro.
+export const QUAKE_R = 90;
+export const QUAKE_TIME = 2;
+const QUAKE_TICK = 0.25;
+const QUAKE_HIT = 12; // daño por golpe (× multiplicador); 8 golpes en 2 s
+// Ventisca (hielo): ola ancha que avanza en línea recta, atraviesa a todos los enemigos y los congela.
+export const GUST_SPEED = 240;
+export const GUST_LIFE = 0.75; // ~180 px de recorrido
+export const GUST_HALF_W = 32; // mitad del ancho (la ola mide 64 px)
+export const GUST_DEPTH = 14; // mitad del grosor del frente
+/** Posición (relativa al Gotchi) del punto a distancia `s` del arranque de la rama `k`: se curva hacia atrás como un látigo. */
+export function vinePoint(t, k, s) {
+    const a = t * VINE_SPIN + (k * Math.PI * 2) / VINE_COUNT - s * 0.006;
+    const r = 9 + s;
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+}
+const base = { dmg: 1, rate: 1, pierce: 0, regen: 0, multi: 1, slow: 0, vamp: 0, magnet: 1, hp: 1, speed: 1, shot: 'bolt', shotSpeed: SHOT_SPEED };
+export const TYPE_MODS = {
+    fuego: {
+        ...base, color: '#ff7a2a', role: 'Cañón de cristal', label: 'Bolas de fuego: mucho daño, poca vida', dmg: 1.5, hp: 0.8,
+        special: { id: 'nova', name: 'Nova ígnea', icon: '🔥', mode: 'pulse', amount: 50, info: 'explosión de fuego a tu alrededor' },
+    },
+    agua: {
+        ...base, color: '#4aa8ff', role: 'Equilibrado', label: 'Chorro de agua que atraviesa enemigos', pierce: 1, hp: 1.1, shot: 'jet', shotSpeed: 250,
+        special: { id: 'torrent', name: 'Torrente', icon: '💧', mode: 'hold', amount: 26, info: 'chorro continuo' },
+    },
+    planta: {
+        ...base, color: '#5fd38d', role: 'Tanque', label: 'Semillas, regenera vida y aguanta', regen: 3, hp: 1.2, dmg: 1,
+        special: { id: 'vines', name: 'Zarzas', icon: '🌿', mode: 'pulse', amount: 55, info: 'ramas que giran a tu alrededor y golpean' },
+    },
+    tierra: {
+        ...base, color: '#b08a5a', role: 'Tanque', label: 'Piedras rodantes que atraviesan hasta 3 enemigos', dmg: 1.4, rate: 0.85, hp: 1.3, speed: 0.95, pierce: 2, shot: 'rock', shotSpeed: 105,
+        special: { id: 'quake', name: 'Terremoto', icon: '⛰️', mode: 'pulse', amount: 60, info: 'zona que tiembla 2 s y daña a todo lo que hay dentro' },
+    },
+    aire: {
+        ...base, color: '#cfe8ff', role: 'Veloz', label: 'Ráfagas rápidas y más velocidad, poca vida', rate: 1.4, hp: 0.8, speed: 1.2,
+        special: { id: 'whirl', name: 'Torbellino', icon: '🌪️', mode: 'hold', amount: 24, info: 'remolino que daña y empuja' },
+    },
+    rayo: {
+        ...base, color: '#ffe040', role: 'Cañón de cristal', label: 'Rayos dobles muy rápidos, frágil', multi: 2, dmg: 0.85, hp: 0.75, shot: 'zap', shotSpeed: 420,
+        special: { id: 'storm', name: 'Tormenta', icon: '⚡', mode: 'pulse', amount: 50, info: 'rayos sobre los 6 enemigos más cercanos' },
+    },
+    hielo: {
+        ...base, color: '#9adfff', role: 'Control', label: 'Carámbanos que ralentizan', slow: 0.5,
+        special: { id: 'blizzard', name: 'Ventisca', icon: '❄️', mode: 'pulse', amount: 50, info: 'ola de hielo ancha que atraviesa y congela' },
+    },
+    sombra: {
+        ...base, color: '#a06af0', role: 'Asesino', label: 'Orbes que roban vida, algo frágil', vamp: 1.5, dmg: 1.15, hp: 0.85,
+        special: { id: 'drain', name: 'Drenaje', icon: '🌑', mode: 'hold', amount: 26, info: 'absorbe vida de los enemigos' },
+    },
+    luz: {
+        ...base, color: '#fff2a8', role: 'Apoyo', label: 'Destellos y gran imán de monedas', magnet: 2.2, dmg: 1.15, rate: 1.1,
+        special: { id: 'radiance', name: 'Resplandor', icon: '✨', mode: 'hold', amount: 24, info: 'un halo que quema cada vez más y atrae el botín' },
+    },
+    metal: {
+        ...base, color: '#c8d0e0', role: 'Tanque', label: 'Tornillos, mucha vida y poco daño', hp: 1.6, dmg: 0.95,
+        special: { id: 'shell', name: 'Coraza', icon: '🛡️', mode: 'hold', amount: 22, info: 'casi no recibes daño' },
+    },
+};
+export const modsOf = (type) => TYPE_MODS[type] ?? TYPE_MODS.fuego;
+export function createRun(type) {
+    const mods = modsOf(type);
+    const maxHp = Math.round(BASE_HP * mods.hp);
+    return {
+        mods,
+        t: 0,
+        x: 0,
+        y: 0,
+        faceLeft: false,
+        moving: false,
+        walk: 0,
+        hp: maxHp,
+        maxHp,
+        hurt: 0,
+        atkCd: 0.3,
+        wave: 1,
+        spawned: 0,
+        bossOut: false,
+        breakT: 2,
+        power: 0,
+        itemCd: 4,
+        energy: ENERGY_START,
+        vineT: 0,
+        gusts: [],
+        zones: [],
+        channel: false,
+        chT: 0,
+        prevHeld: false,
+        aim: { x: 1, y: 0 },
+        fx: [],
+        ev: [],
+        enemies: [],
+        shots: [],
+        eshots: [],
+        pickups: [],
+        coins: 0,
+        kills: 0,
+        spawnCd: 0.6,
+        phase: 'playing',
+        nextId: 1,
+    };
+}
+const rnd = Math.random;
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+const waveOf = (run) => WAVES[Math.min(run.wave, TOTAL_WAVES) - 1];
+/** Daño total del Gotchi: tipo × objetos de poder recogidos. */
+export const damageMul = (run) => run.mods.dmg * (1 + run.power * POWER_STEP);
+function pickKind(run) {
+    const r = rnd();
+    // Avance global 0..3 (oleada + progreso dentro de ella): más murciélagos y brutos según avanza.
+    const prog = run.wave - 1 + run.spawned / waveOf(run).quota;
+    const brute = prog < 0.35 ? 0 : Math.min(0.28, 0.05 + (prog - 0.35) * 0.09);
+    const bat = prog < 0.1 ? 0 : Math.min(0.4, 0.12 + prog * 0.1);
+    if (r < brute)
+        return 'brute';
+    if (r < brute + bat)
+        return 'bat';
+    return 'slime';
+}
+function spawn(run, kind, viewR) {
+    const a = rnd() * Math.PI * 2;
+    const r = viewR + 14 + rnd() * 24;
+    const def = ENEMIES[kind];
+    const w = waveOf(run);
+    const hp = Math.round(kind === 'boss' ? w.bossHp : def.hp * w.hpMul);
+    run.enemies.push({
+        id: run.nextId++,
+        kind,
+        x: run.x + Math.cos(a) * r,
+        y: run.y + Math.sin(a) * r,
+        hp,
+        maxHp: hp,
+        hitCd: 0,
+        slowT: 0,
+        freeze: 0,
+        flash: 0,
+        variant: kind === 'boss' ? Math.min(run.wave, TOTAL_WAVES) : 0,
+        vineCd: 0,
+        ai: 'chase',
+        aiT: kind === 'bat' ? 1 + rnd() * 1.5 : 0,
+        aiMax: 1,
+        cd: kind === 'boss' ? 2 + rnd() : 0,
+        auraCd: 0,
+        locked: false,
+        dx: 0,
+        dy: 0,
+        tx: 0,
+        ty: 0,
+        side: rnd() < 0.5 ? 1 : -1,
+    });
+}
+// ───────────── Inteligencia de enemigos y jefes ─────────────
+const BAT_DASH = 190; // velocidad de la embestida del murciélago
+const BAT_WIND = 0.65; // tiempo que se queda quieto antes de embestir
+const BAT_LOCK = 0.28; // desde aquí (segundos antes de salir) la dirección ya está fijada
+export const SLAM_R = 38; // aplastón del Rey Slime
+export const STOMP_R = 74; // pisotón del Golem
+export const AURA_R = 48; // aura que quema al Golem cerca
+const ESHOT_SPEED = 88;
+const emit = (run, name) => {
+    if (run.ev.length < 40)
+        run.ev.push(name);
+};
+/** Daño al jugador respetando la invulnerabilidad breve y la coraza. */
+function damagePlayer(run, dmg, shield, iframes = 0.5) {
+    if (run.hurt > 0)
+        return false;
+    run.hp -= dmg * (shield ? 0.15 : 1);
+    run.hurt = shield ? 0.25 : iframes;
+    emit(run, 'hurt');
+    return true;
+}
+function slam(run, x, y, r, dmg, color, shield) {
+    run.fx.push({ kind: 'ring', x, y, r, t: 0, life: 0.5, color });
+    emit(run, 'slam');
+    if (dist(x, y, run.x, run.y) <= r + PLAYER_R * 0.5)
+        damagePlayer(run, dmg, shield, 0.6);
+}
+function shootAt(run, e, dmg, spread, n) {
+    emit(run, 'eshot');
+    const base = Math.atan2(run.y - e.y, run.x - e.x);
+    for (let i = 0; i < n; i++) {
+        const a = base + (n === 1 ? 0 : (i - (n - 1) / 2) * spread);
+        run.eshots.push({ x: e.x, y: e.y - 4, vx: Math.cos(a) * ESHOT_SPEED, vy: Math.sin(a) * ESHOT_SPEED, life: 3.6, dmg });
+    }
+}
+/**
+ * Velocidad del enemigo este fotograma. Cada tipo tiene su comportamiento:
+ * - Slime: avanza a saltitos.
+ * - Murciélago: se acerca, se queda quieto un momento (aviso), fija la dirección y embiste rápido; luego descansa.
+ * - Rey Slime (jefe 1): agacha, fija un punto y salta encima aplastando (zona marcada en el suelo).
+ * - Conde Vampiro (jefe 2): mantiene la distancia, da vueltas y dispara abanicos de proyectiles esquivables.
+ * - Golem (jefe 3): lento; quema si pasas cerca (aura) y de vez en cuando da un pisotón avisado.
+ */
+function enemyMove(run, e, dt, d, sp, W, shield) {
+    const ux = (run.x - e.x) / d;
+    const uy = (run.y - e.y) / d;
+    const still = { vx: 0, vy: 0 };
+    const slow = e.slowT > 0 ? 1 - run.mods.slow : 1;
+    const chase = d > ENEMIES[e.kind].radius * 0.6 ? { vx: ux * sp, vy: uy * sp } : still;
+    e.aiT -= dt;
+    e.cd -= dt;
+    e.auraCd -= dt;
+    if (e.kind === 'slime') {
+        const hop = Math.max(0, Math.sin(run.t * 3 + e.id)) * 3;
+        return { vx: chase.vx * hop, vy: chase.vy * hop };
+    }
+    if (e.kind === 'bat') {
+        switch (e.ai) {
+            case 'wind':
+                if (!e.locked && e.aiT <= BAT_LOCK) {
+                    e.locked = true;
+                    e.dx = ux;
+                    e.dy = uy;
+                }
+                if (e.aiT <= 0) {
+                    e.ai = 'dash';
+                    e.aiT = 0.4;
+                    emit(run, 'dash');
+                }
+                return still;
+            case 'dash':
+                if (e.aiT <= 0) {
+                    e.ai = 'rest';
+                    e.aiT = 0.7;
+                }
+                return { vx: e.dx * BAT_DASH * slow, vy: e.dy * BAT_DASH * slow };
+            case 'rest':
+                if (e.aiT <= 0) {
+                    e.ai = 'chase';
+                    e.aiT = 1.6 + rnd() * 1.4;
+                }
+                return still;
+            default:
+                if (e.aiT <= 0 && d < 115) {
+                    e.ai = 'wind';
+                    emit(run, 'windup');
+                    e.aiT = e.aiMax = BAT_WIND;
+                    e.locked = false;
+                    return still;
+                }
+                return chase;
+        }
+    }
+    if (e.kind === 'boss' && e.variant === 1) {
+        switch (e.ai) {
+            case 'wind': // se agacha; a mitad fija el punto de aterrizaje
+                if (!e.locked && e.aiT <= e.aiMax * 0.55) {
+                    e.locked = true;
+                    e.tx = run.x;
+                    e.ty = run.y;
+                }
+                if (e.aiT <= 0) {
+                    e.ai = 'leap';
+                    e.aiT = e.aiMax = 0.45;
+                    e.dx = (e.tx - e.x) / 0.45;
+                    e.dy = (e.ty - e.y) / 0.45;
+                }
+                return still;
+            case 'leap':
+                if (e.aiT <= 0) {
+                    e.ai = 'rest';
+                    e.aiT = 0.8;
+                    slam(run, e.x, e.y, SLAM_R, 16 * W.dmgMul, '#e04a4a', shield);
+                }
+                return { vx: e.dx, vy: e.dy };
+            case 'rest':
+                if (e.aiT <= 0) {
+                    e.ai = 'chase';
+                    e.cd = 2.6 + rnd() * 1.2;
+                }
+                return still;
+            default:
+                if (e.cd <= 0 && d < 190) {
+                    e.ai = 'wind';
+                    emit(run, 'windup');
+                    e.aiT = e.aiMax = 0.95;
+                    e.locked = false;
+                    return still;
+                }
+                return chase;
+        }
+    }
+    if (e.kind === 'boss' && e.variant === 2) {
+        if (e.ai === 'wind') {
+            e.flash = 0.06; // parpadea antes de disparar
+            if (e.aiT <= 0) {
+                const rage = e.hp < e.maxHp * 0.5;
+                shootAt(run, e, 8 * W.dmgMul, 0.3, rage ? 5 : 3);
+                e.ai = 'chase';
+                e.cd = rage ? 1.5 : 2.2;
+            }
+            return still;
+        }
+        if (e.cd <= 0) {
+            e.ai = 'wind';
+            e.aiT = e.aiMax = 0.45;
+            return still;
+        }
+        // Mantiene la distancia (≈ 100-150 px) y da vueltas alrededor del jugador
+        if (rnd() < dt * 0.3)
+            e.side = -e.side;
+        const sv = 40 * slow;
+        if (d < 100)
+            return { vx: -ux * sv * 1.2, vy: -uy * sv * 1.2 };
+        if (d > 150)
+            return { vx: ux * sv, vy: uy * sv };
+        return { vx: -uy * e.side * sv * 0.8, vy: ux * e.side * sv * 0.8 };
+    }
+    if (e.kind === 'boss' && e.variant === 3) {
+        // Aura: quema si te quedas pegado a él
+        if (d < AURA_R + PLAYER_R && e.auraCd <= 0 && damagePlayer(run, 6 * W.dmgMul, shield, 0.35))
+            e.auraCd = 0.5;
+        switch (e.ai) {
+            case 'wind': // pisotón: zona marcada alrededor del Golem
+                if (e.aiT <= 0) {
+                    e.ai = 'rest';
+                    e.aiT = 0.8;
+                    slam(run, e.x, e.y, STOMP_R, 14 * W.dmgMul, '#ff6a1a', shield);
+                }
+                return still;
+            case 'rest':
+                if (e.aiT <= 0) {
+                    e.ai = 'chase';
+                    e.cd = 5.5 + rnd() * 2;
+                }
+                return still;
+            default:
+                if (e.cd <= 0 && d < 130) {
+                    e.ai = 'wind';
+                    emit(run, 'windup');
+                    e.aiT = e.aiMax = 0.95;
+                    return still;
+                }
+                return chase;
+        }
+    }
+    return chase; // bruto y cualquier otro: perseguir
+}
+// ───────────── Ataques especiales ─────────────
+const enemiesIn = (run, r) => run.enemies.filter((e) => e.hp > 0 && dist(e.x, e.y, run.x, run.y) <= r + ENEMIES[e.kind].radius);
+const hurtEnemy = (e, dmg) => {
+    e.hp -= dmg;
+    e.flash = 0.12;
+};
+const freezeFor = (e, s) => (e.kind === 'boss' ? s * 0.35 : s); // el jefe aguanta mejor
+const knock = (run, e, k) => {
+    const d = dist(e.x, e.y, run.x, run.y) || 1;
+    e.x += ((e.x - run.x) / d) * k;
+    e.y += ((e.y - run.y) / d) * k;
+};
+const ring = (run, r, color, life = 0.45) => run.fx.push({ kind: 'ring', x: run.x, y: run.y, r, t: 0, life, color });
+/** Especiales de "pulso": un golpe fuerte que gasta de golpe la energía. */
+function firePulse(run, id) {
+    emit(run, 'pulse');
+    const m = run.mods;
+    const S = (v) => v * damageMul(run);
+    switch (id) {
+        case 'nova':
+            for (const e of enemiesIn(run, 72)) {
+                hurtEnemy(e, S(45));
+                knock(run, e, 14);
+            }
+            ring(run, 72, m.color);
+            break;
+        case 'vines':
+            run.vineT = VINE_TIME;
+            ring(run, 26, m.color, 0.35);
+            break;
+        case 'quake':
+            // La zona se queda en el suelo donde se lanzó (no sigue al Gotchi) y tiembla 2 s
+            run.zones.push({ x: run.x, y: run.y, r: QUAKE_R, t: 0, life: QUAKE_TIME, tick: 0.1, seed: Math.floor(rnd() * 1000) });
+            emit(run, 'slam');
+            emit(run, 'rumble');
+            break;
+        case 'storm': {
+            const targets = enemiesIn(run, 140)
+                .sort((a, b) => dist(a.x, a.y, run.x, run.y) - dist(b.x, b.y, run.x, run.y))
+                .slice(0, 6);
+            for (const e of targets) {
+                hurtEnemy(e, S(40));
+                run.fx.push({ kind: 'bolt', x: e.x, y: e.y, r: 0, t: 0, life: 0.3, color: m.color });
+            }
+            ring(run, 20, m.color, 0.25);
+            break;
+        }
+        case 'blizzard': {
+            // Sale hacia el enemigo más cercano (o hacia donde mira el Gotchi si no hay ninguno)
+            let best = null;
+            let bd = 180;
+            for (const e of run.enemies) {
+                const d = dist(e.x, e.y, run.x, run.y);
+                if (e.hp > 0 && d < bd) {
+                    bd = d;
+                    best = e;
+                }
+            }
+            const dir = best ? { x: (best.x - run.x) / (bd || 1), y: (best.y - run.y) / (bd || 1) } : { x: run.faceLeft ? -1 : 1, y: 0 };
+            run.gusts.push({ x: run.x, y: run.y - 2, dx: dir.x, dy: dir.y, t: 0, life: GUST_LIFE, hit: [] });
+            ring(run, 16, m.color, 0.3);
+            break;
+        }
+        default:
+            break;
+    }
+}
+/** Terremoto: cada 0,25 s golpea a todos los enemigos que estén dentro de la zona. */
+function zoneStep(run, dt) {
+    for (const z of run.zones) {
+        z.t += dt;
+        z.tick -= dt;
+        if (z.tick > 0)
+            continue;
+        z.tick += QUAKE_TICK;
+        for (const e of run.enemies) {
+            if (e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + ENEMIES[e.kind].radius * 0.5) {
+                hurtEnemy(e, QUAKE_HIT * damageMul(run));
+                e.flash = 0.08;
+            }
+        }
+    }
+    run.zones = run.zones.filter((z) => z.t < z.life);
+}
+/** Ola de la ventisca: avanza, y cada enemigo que toca recibe daño y se congela (una sola vez); la atraviesa entera. */
+function gustStep(run, dt) {
+    for (const g of run.gusts) {
+        g.t += dt;
+        g.x += g.dx * GUST_SPEED * dt;
+        g.y += g.dy * GUST_SPEED * dt;
+        for (const e of run.enemies) {
+            if (e.hp <= 0 || g.hit.includes(e.id))
+                continue;
+            const rx = e.x - g.x;
+            const ry = e.y - g.y;
+            const r = ENEMIES[e.kind].radius;
+            const along = rx * g.dx + ry * g.dy;
+            const across = Math.abs(rx * g.dy - ry * g.dx);
+            if (Math.abs(along) <= GUST_DEPTH + r && across <= GUST_HALF_W + r) {
+                g.hit.push(e.id);
+                hurtEnemy(e, 24 * damageMul(run));
+                e.freeze = Math.max(e.freeze, freezeFor(e, 2.5));
+                emit(run, 'hit');
+            }
+        }
+    }
+    run.gusts = run.gusts.filter((g) => g.t < g.life);
+}
+/** Ramas de las zarzas: golpean a los enemigos que tocan mientras giran. */
+function vineStep(run, dt) {
+    if (run.vineT <= 0)
+        return;
+    run.vineT = Math.max(0, run.vineT - dt);
+    const hit = VINE_HIT * damageMul(run);
+    for (const e of run.enemies) {
+        e.vineCd = Math.max(0, e.vineCd - dt);
+        if (e.hp <= 0 || e.vineCd > 0)
+            continue;
+        const reach = ENEMIES[e.kind].radius + 4;
+        const rx = e.x - run.x;
+        const ry = e.y - run.y;
+        if (Math.hypot(rx, ry) > VINE_LEN + 9 + reach)
+            continue; // lejos: ni se comprueba
+        let touched = false;
+        for (let k = 0; k < VINE_COUNT && !touched; k++) {
+            for (let s = 0; s <= VINE_LEN; s += 7) {
+                const p = vinePoint(run.t, k, s);
+                if (Math.hypot(rx - p.x, ry - p.y) <= reach) {
+                    touched = true;
+                    break;
+                }
+            }
+        }
+        if (touched) {
+            hurtEnemy(e, hit);
+            e.vineCd = VINE_HIT_CD;
+            knock(run, e, 5);
+        }
+    }
+}
+/** Especiales "mantenidos": efecto continuo mientras haya energía y el botón siga pulsado. */
+function channelStep(run, dt) {
+    const m = run.mods;
+    const dps = (v) => v * damageMul(run) * dt;
+    switch (m.special.id) {
+        case 'torrent': {
+            let best = null;
+            let bd = 140;
+            for (const e of run.enemies) {
+                const d = dist(e.x, e.y, run.x, run.y);
+                if (e.hp > 0 && d < bd) {
+                    bd = d;
+                    best = e;
+                }
+            }
+            if (best) {
+                const d = bd || 1;
+                run.aim = { x: (best.x - run.x) / d, y: (best.y - run.y) / d };
+            }
+            else
+                run.aim = { x: run.faceLeft ? -1 : 1, y: 0 };
+            for (const e of run.enemies) {
+                if (e.hp <= 0)
+                    continue;
+                const rx = e.x - run.x;
+                const ry = e.y - run.y;
+                const along = rx * run.aim.x + ry * run.aim.y;
+                const across = Math.abs(rx * run.aim.y - ry * run.aim.x);
+                if (along > -4 && along < TORRENT_LEN + ENEMIES[e.kind].radius && across < ENEMIES[e.kind].radius + 6) {
+                    e.hp -= dps(58);
+                    e.flash = 0.08;
+                    if (m.slow)
+                        e.slowT = 0.5;
+                }
+            }
+            break;
+        }
+        case 'whirl':
+            for (const e of enemiesIn(run, WHIRL_R)) {
+                e.hp -= dps(45);
+                e.flash = 0.08;
+                knock(run, e, 70 * dt);
+            }
+            break;
+        case 'drain':
+            for (const e of enemiesIn(run, DRAIN_R)) {
+                const dmg = dps(32);
+                e.hp -= dmg;
+                e.flash = 0.08;
+                run.hp = Math.min(run.maxHp, run.hp + dmg * 0.5);
+            }
+            break;
+        case 'radiance': {
+            // Daño progresivo: empieza flojo y llega al máximo tras RADIANCE_RAMP segundos pulsado
+            const ramp = Math.min(1, run.chT / RADIANCE_RAMP);
+            for (const e of enemiesIn(run, RADIANCE_R)) {
+                e.hp -= dps(12 + 44 * ramp);
+                e.flash = 0.08;
+            }
+            for (const p of run.pickups)
+                if (dist(p.x, p.y, run.x, run.y) < RADIANCE_R)
+                    p.fly = true; // atrae el botín cercano
+            break;
+        }
+        case 'shell':
+            // Espinas: quien te toca mientras la coraza está activa sale herido.
+            for (const e of enemiesIn(run, PLAYER_R + 6)) {
+                e.hp -= dps(45);
+                e.flash = 0.08;
+            }
+            break;
+        default:
+            break;
+    }
+}
+function drop(run, e) {
+    const at = (kind, value, spread = 6) => run.pickups.push({ x: e.x + (rnd() - 0.5) * spread * 2, y: e.y + (rnd() - 0.5) * spread * 2, kind, value, age: 0, fly: false });
+    if (e.kind === 'boss') {
+        for (let i = 0; i < 2 + run.wave; i++)
+            at('rupee', 4, 18);
+        at('heart', 40, 12);
+        at('energy', 60, 12);
+        if (run.power < MAX_POWER)
+            at('power', 1, 12);
+        at('magnet', 0, 12);
+        return;
+    }
+    if (e.kind === 'brute') {
+        if (rnd() < 0.6)
+            at('rupee', 2);
+    }
+    else if (rnd() < 0.2)
+        at('coin', 1);
+    if (rnd() < 0.03)
+        at('heart', 20);
+    if (rnd() < 0.03)
+        at('energy', 35);
+    if (rnd() < 0.02)
+        at('magnet', 0);
+    if (run.pickups.length > MAX_PICKUPS)
+        run.pickups.splice(0, run.pickups.length - MAX_PICKUPS);
+}
+/** Objeto de ayuda que aparece solo por el mapa, dentro de la zona visible: vida, energía o poder. */
+function spawnItem(run, viewR) {
+    const a = rnd() * Math.PI * 2;
+    const r = 40 + rnd() * Math.max(20, viewR * 0.75 - 40);
+    const roll = rnd();
+    let kind = roll < 0.3 ? 'heart' : roll < 0.7 ? 'energy' : 'power';
+    if (kind === 'power' && run.power >= MAX_POWER)
+        kind = 'energy';
+    const value = kind === 'heart' ? 30 : kind === 'energy' ? 50 : 1;
+    run.pickups.push({ x: run.x + Math.cos(a) * r, y: run.y + Math.sin(a) * r, kind, value, age: 0, fly: false });
+    if (run.pickups.length > MAX_PICKUPS)
+        run.pickups.splice(0, run.pickups.length - MAX_PICKUPS);
+}
+/** Avanza la partida `dt` segundos. `dir` es el vector del joystick (módulo 0..1). `viewR` = radio visible. */
+export function stepRun(run, dt, dir, viewR, special = false) {
+    if (run.phase !== 'playing')
+        return;
+    const m = run.mods;
+    const spc = m.special;
+    run.t += dt;
+    // Energía y ataque especial: de pulso (un toque, más fuerte) o mantenido (gasta mientras se pulsa)
+    const pressed = special && !run.prevHeld;
+    run.prevHeld = special;
+    if (spc.mode === 'pulse') {
+        if (pressed && run.energy >= spc.amount) {
+            run.energy -= spc.amount;
+            firePulse(run, spc.id);
+        }
+    }
+    else {
+        if (!run.channel && special && run.energy >= HOLD_MIN) {
+            run.channel = true;
+            run.chT = 0;
+        }
+        if (run.channel && (!special || run.energy <= 0))
+            run.channel = false;
+        if (run.channel) {
+            run.energy = Math.max(0, run.energy - spc.amount * dt);
+            run.chT += dt;
+            channelStep(run, dt);
+        }
+    }
+    vineStep(run, dt);
+    gustStep(run, dt);
+    zoneStep(run, dt);
+    // Ni los especiales mantenidos ni las zarzas activas dejan regenerar energía mientras duran
+    if (!run.channel && run.vineT <= 0)
+        run.energy = Math.min(ENERGY_MAX, run.energy + ENERGY_REGEN * dt);
+    for (const f of run.fx)
+        f.t += dt;
+    run.fx = run.fx.filter((f) => f.t < f.life);
+    const shield = run.channel && spc.id === 'shell';
+    // Movimiento del jugador
+    const len = Math.hypot(dir.x, dir.y);
+    run.moving = len > 0.08;
+    if (run.moving) {
+        const k = Math.min(1, len) / len;
+        const speed = PLAYER_SPEED * m.speed * (run.channel && spc.id === 'whirl' ? 1.4 : shield ? 0.85 : 1);
+        run.x += dir.x * k * speed * dt;
+        run.y += dir.y * k * speed * dt;
+        run.walk += dt * 10;
+        if (Math.abs(dir.x) > 0.15)
+            run.faceLeft = dir.x < 0;
+    }
+    run.hurt = Math.max(0, run.hurt - dt);
+    if (m.regen > 0)
+        run.hp = Math.min(run.maxHp, run.hp + m.regen * dt);
+    // Oleadas: salen `quota` monstruos (cada vez más rápido) y después el jefe. Entre oleadas hay una pausa.
+    const W = waveOf(run);
+    if (run.breakT > 0)
+        run.breakT -= dt;
+    else if (run.spawned < W.quota) {
+        run.spawnCd -= dt;
+        if (run.spawnCd <= 0 && run.enemies.length < W.maxEnemies) {
+            spawn(run, pickKind(run), viewR);
+            run.spawned++;
+            run.spawnCd = Math.max(0.28, W.interval * (1 - (0.45 * run.spawned) / W.quota));
+        }
+    }
+    else if (!run.bossOut) {
+        run.bossOut = true;
+        spawn(run, 'boss', viewR);
+    }
+    // Objetos de ayuda por el mapa (vida, energía, poder)
+    run.itemCd -= dt;
+    if (run.itemCd <= 0) {
+        spawnItem(run, viewR);
+        run.itemCd = ITEM_EVERY * (0.7 + rnd() * 0.6);
+    }
+    // Ataque automático al enemigo más cercano
+    run.atkCd -= dt;
+    if (run.atkCd <= 0 && run.enemies.length) {
+        const targets = run.enemies
+            .map((e) => ({ e, d: dist(e.x, e.y, run.x, run.y) }))
+            .filter((o) => o.d <= BASE_RANGE)
+            .sort((a, b) => a.d - b.d)
+            .slice(0, m.multi);
+        if (targets.length) {
+            for (const { e } of targets) {
+                const d = dist(e.x, e.y, run.x, run.y) || 1;
+                run.shots.push({
+                    x: run.x,
+                    y: run.y - 6,
+                    vx: ((e.x - run.x) / d) * m.shotSpeed,
+                    vy: ((e.y - run.y) / d) * m.shotSpeed,
+                    life: BASE_RANGE / m.shotSpeed + (m.shot === 'rock' ? 0.45 : 0.25),
+                    dmg: BASE_DAMAGE * damageMul(run),
+                    pierce: m.pierce,
+                    hit: [],
+                    kind: m.shot,
+                    r: m.shot === 'rock' ? 8 : m.shot === 'jet' || m.shot === 'zap' ? 4 : 3,
+                    rot: 0,
+                });
+            }
+            run.atkCd = BASE_COOLDOWN / m.rate;
+            emit(run, 'shot');
+        }
+        else {
+            run.atkCd = 0.1;
+        }
+    }
+    // Disparos
+    for (const s of run.shots) {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+        s.rot += (Math.hypot(s.vx, s.vy) * dt) / s.r;
+        for (const e of run.enemies) {
+            if (s.life <= 0)
+                break;
+            if (e.hp <= 0 || s.hit.includes(e.id))
+                continue;
+            if (dist(e.x, e.y - 4, s.x, s.y) > ENEMIES[e.kind].radius + s.r)
+                continue;
+            s.hit.push(e.id);
+            e.hp -= s.dmg;
+            e.flash = 0.12;
+            emit(run, 'hit');
+            if (m.slow)
+                e.slowT = 1.6;
+            if (m.vamp)
+                run.hp = Math.min(run.maxHp, run.hp + m.vamp);
+            if (s.pierce > 0)
+                s.pierce--;
+            else
+                s.life = 0;
+        }
+    }
+    run.shots = run.shots.filter((s) => s.life > 0);
+    // Enemigos: perseguir, empujarse entre sí y hacer daño al tocar
+    for (const e of run.enemies) {
+        const def = ENEMIES[e.kind];
+        e.flash = Math.max(0, e.flash - dt);
+        e.hitCd = Math.max(0, e.hitCd - dt);
+        e.slowT = Math.max(0, e.slowT - dt);
+        e.freeze = Math.max(0, e.freeze - dt);
+        const d = dist(e.x, e.y, run.x, run.y) || 1;
+        const sp = def.speed * (e.slowT > 0 ? 1 - m.slow : 1);
+        if (e.freeze <= 0) {
+            const mv = enemyMove(run, e, dt, d, sp, W, shield);
+            e.x += mv.vx * dt;
+            e.y += mv.vy * dt;
+        }
+        if (e.freeze <= 0 && d < def.radius + PLAYER_R && e.hitCd <= 0 && run.hurt <= 0) {
+            run.hp -= def.damage * W.dmgMul * (e.ai === 'dash' ? 1.4 : 1) * (shield ? 0.15 : 1);
+            emit(run, 'hurt');
+            run.hurt = shield ? 0.25 : 0.55;
+            e.hitCd = 0.9;
+            // pequeño empujón hacia fuera
+            e.x -= ((run.x - e.x) / d) * 7;
+            e.y -= ((run.y - e.y) / d) * 7;
+        }
+    }
+    // Proyectiles enemigos: avanzan en línea recta y se pueden esquivar
+    for (const s of run.eshots) {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+        if (s.life > 0 && dist(s.x, s.y, run.x, run.y) < PLAYER_R + 4 && damagePlayer(run, s.dmg, shield, 0.5))
+            s.life = 0;
+    }
+    run.eshots = run.eshots.filter((s) => s.life > 0);
+    for (let i = 0; i < run.enemies.length; i++) {
+        for (let j = i + 1; j < run.enemies.length; j++) {
+            const a = run.enemies[i];
+            const b = run.enemies[j];
+            const min = (ENEMIES[a.kind].radius + ENEMIES[b.kind].radius) * 0.7;
+            const d = dist(a.x, a.y, b.x, b.y);
+            if (d > 0 && d < min) {
+                const push = ((min - d) / d) * 0.5;
+                a.x += (a.x - b.x) * push;
+                a.y += (a.y - b.y) * push;
+                b.x -= (a.x - b.x) * push;
+                b.y -= (a.y - b.y) * push;
+            }
+        }
+    }
+    const dead = run.enemies.filter((e) => e.hp <= 0);
+    for (const e of dead) {
+        run.kills++;
+        emit(run, 'kill');
+        // Las zarzas matan en masa: mientras están activas, cada muerte devuelve solo un tercio de energía
+        run.energy = Math.min(ENERGY_MAX, run.energy + (run.vineT > 0 ? ENERGY_PER_KILL / 3 : ENERGY_PER_KILL));
+        drop(run, e);
+        if (e.kind === 'boss') {
+            // Jefe caído: siguiente oleada (o victoria si era la última)
+            run.wave++;
+            run.spawned = 0;
+            run.bossOut = false;
+            run.breakT = WAVE_BREAK;
+            run.spawnCd = 0.6;
+        }
+    }
+    if (dead.length)
+        run.enemies = run.enemies.filter((e) => e.hp > 0);
+    // Botín: el imán atrae lo cercano y se recoge al tocarlo
+    const magnetR = BASE_MAGNET * m.magnet;
+    for (const p of run.pickups) {
+        p.age += dt;
+        const d = dist(p.x, p.y, run.x, run.y) || 1;
+        if (d < magnetR || p.fly) {
+            p.fly = true;
+            const sp = 170 * dt;
+            p.x += ((run.x - p.x) / d) * Math.min(sp, d);
+            p.y += ((run.y - p.y) / d) * Math.min(sp, d);
+        }
+    }
+    const keep = [];
+    for (const p of run.pickups) {
+        if (dist(p.x, p.y, run.x, run.y) > COLLECT_R) {
+            keep.push(p);
+            continue;
+        }
+        emit(run, p.kind === 'coin' || p.kind === 'rupee' ? 'coin' : 'item');
+        if (p.kind === 'coin' || p.kind === 'rupee')
+            run.coins += p.value;
+        else if (p.kind === 'heart') {
+            run.hp = Math.min(run.maxHp, run.hp + (run.maxHp * p.value) / 100);
+            ring(run, 18, '#ff6b7d', 0.4);
+        }
+        else if (p.kind === 'energy') {
+            run.energy = Math.min(ENERGY_MAX, run.energy + p.value);
+            ring(run, 18, '#4aa8ff', 0.4);
+        }
+        else if (p.kind === 'power') {
+            run.power = Math.min(MAX_POWER, run.power + p.value);
+            ring(run, 20, '#ff8a2a', 0.5);
+        }
+        else
+            for (const q of run.pickups)
+                q.fly = true; // imán: atrae todo lo que hay en el suelo
+    }
+    run.pickups = keep;
+    if (run.hp <= 0) {
+        run.hp = 0;
+        run.phase = 'lost';
+    }
+    else if (run.wave > TOTAL_WAVES) {
+        run.phase = 'won';
+    }
+}
+/** Monedas que se lleva el jugador: todas si completa las 3 oleadas, la mitad si cae. */
+export function rewardOf(run) {
+    return run.phase === 'won' ? run.coins : Math.floor(run.coins / 2);
+}

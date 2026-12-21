@@ -2,12 +2,18 @@
 // Los sprites son estáticos: la animación sale de transformarlos fotograma a fotograma
 // (salto, aplastamiento, balanceo, giro) con muestreo de vecino más cercano, que conserva el
 // aspecto pixel art, y de dibujar encima objetos y efectos (comida, juguetes, burbujas...).
-import { drawCreature, SIZE } from './engine.js';
+import { formArt, type Form } from './forms';
 import { getArt } from './items.js';
-import { speciesOf } from '@/game/engine';
 
 export const STAGE_W = 96;
 export const STAGE_H = 80;
+/** Píxeles reales por cada unidad del escenario (las formas evolucionadas tienen más detalle). */
+export const RES = 2;
+const BUF_W = STAGE_W * RES;
+const BUF_H = STAGE_H * RES;
+/** Alto y ancho máximos de cada forma, en unidades del escenario. */
+const FORM_H: Record<Form, number> = { 1: 42, 2: 56, 3: 70 };
+const FORM_W: Record<Form, number> = { 1: 62, 2: 76, 3: 90 };
 /** Fila del escenario donde apoya los pies el Gotchi. */
 const GROUND = 76;
 const CX = 48;
@@ -35,8 +41,8 @@ export const ACTION_MS: Record<ActionKind, number> = {
 
 export interface StageState {
   speciesId: number;
-  /** 0.5 cría, 0.75 joven, 1 adulto */
-  scale: number;
+  /** Forma evolutiva (depende del nivel). */
+  form: Form;
   sleeping: boolean;
   sick: boolean;
   alive: boolean;
@@ -76,24 +82,14 @@ const packArt = (a: Art): PackedArt => ({
   data: Uint32Array.from(a.pixels, (p) => (p ? pack(p) : 0)),
 });
 
-const spriteCache = new Map<number, PackedSprite>();
-function spriteOf(id: number): PackedSprite {
-  const hit = spriteCache.get(id);
+const spriteCache = new Map<string, PackedSprite>();
+function spriteOf(id: number, form: Form): PackedSprite {
+  const key = `${id}:${form}`;
+  const hit = spriteCache.get(key);
   if (hit) return hit;
-  const { pixels } = drawCreature(speciesOf(id)) as { pixels: (string | null)[] };
-  const packed = packArt({ w: SIZE, h: SIZE, pixels });
-  let top = SIZE, bottom = 0, minX = SIZE, maxX = 0;
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) {
-      if (!packed.data[y * SIZE + x]) continue;
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-    }
-  }
-  const sp = { ...packed, top, bottom, cx: (minX + maxX + 1) / 2, width: maxX - minX + 1 };
-  spriteCache.set(id, sp);
+  const a = formArt(id, form); // ya viene recortado, sin margen transparente
+  const sp = { ...packArt(a), top: 0, bottom: a.h - 1, cx: a.w / 2, width: a.w };
+  spriteCache.set(key, sp);
   return sp;
 }
 
@@ -113,7 +109,8 @@ type Buf = Uint32Array;
 const put = (buf: Buf, x: number, y: number, c: number) => {
   x = Math.round(x);
   y = Math.round(y);
-  if (x >= 0 && y >= 0 && x < STAGE_W && y < STAGE_H) buf[y * STAGE_W + x] = c;
+  if (x < 0 || y < 0 || x >= STAGE_W || y >= STAGE_H) return;
+  for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) buf[(y * RES + j) * BUF_W + x * RES + i] = c;
 };
 
 function blitArt(buf: Buf, a: PackedArt, x: number, y: number, mask?: (ax: number, ay: number) => boolean) {
@@ -150,20 +147,20 @@ interface Pose {
 function blitSprite(buf: Buf, sp: PackedSprite, base: number, pose: Pose, tint: Tint) {
   const ax = sp.cx;
   const ay = sp.bottom + 1;
-  const px = CX + pose.dx;
-  const py = GROUND + pose.dy;
-  const sx = base * pose.sx * pose.flip;
-  const sy = base * pose.sy;
-  for (let y = 0; y < STAGE_H; y++) {
+  const px = (CX + pose.dx) * RES;
+  const py = (GROUND + pose.dy) * RES;
+  const sx = base * RES * pose.sx * pose.flip;
+  const sy = base * RES * pose.sy;
+  for (let y = 0; y < BUF_H; y++) {
     const srcY = ay + (y + 0.5 - py) / sy;
     const yi = Math.floor(srcY);
-    if (yi < 0 || yi >= SIZE) continue;
-    const shearOff = pose.shear * (ay - srcY) * base;
-    for (let x = 0; x < STAGE_W; x++) {
+    if (yi < 0 || yi >= sp.h) continue;
+    const shearOff = pose.shear * (ay - srcY) * base * RES;
+    for (let x = 0; x < BUF_W; x++) {
       const xi = Math.floor(ax + (x + 0.5 - px - shearOff) / sx);
-      if (xi < 0 || xi >= SIZE) continue;
-      const c = sp.data[yi * SIZE + xi];
-      if (c) buf[y * STAGE_W + x] = tint ? tintPx(c, tint) : c;
+      if (xi < 0 || xi >= sp.w) continue;
+      const c = sp.data[yi * sp.w + xi];
+      if (c) buf[y * BUF_W + x] = tint ? tintPx(c, tint) : c;
     }
   }
 }
@@ -207,8 +204,9 @@ function sparkles(buf: Buf, now: number, t0: number, cx: number, topY: number, i
 export function renderStage(ctx: CanvasRenderingContext2D, img: ImageData, st: StageState, now: number): boolean {
   const buf = new Uint32Array(img.data.buffer);
   buf.fill(0);
-  const sp = spriteOf(st.speciesId);
-  const base = st.scale;
+  const sp = spriteOf(st.speciesId, st.form);
+  /** Unidades del escenario por cada píxel del sprite. */
+  const base = Math.min(FORM_H[st.form] / sp.h, FORM_W[st.form] / sp.w);
   const a = st.alive ? st.action : null;
   const e = a ? now - a.t0 : 0;
   const spriteH = sp.bottom - sp.top + 1;

@@ -65,4 +65,4 @@ const LIST = [
 ];
 
 /** `outline: false` porque el contorno oscuro ya viene dibujado en el sprite. */
-export const CREATURES = LIST.map(([id, key, name, type]) => ({ id, name, type, outline: false, draw: paint(key) }));
+export const CREATURES = LIST.map(([id, key, name, type]) => ({ id, key, name, type, outline: false, draw: paint(key) }));

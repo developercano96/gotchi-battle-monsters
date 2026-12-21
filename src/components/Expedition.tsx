@@ -3,7 +3,7 @@
 // Minijuego "Expedición": arena infinita vista desde arriba. Joystick flotante con el pulgar
 // izquierdo (o WASD/flechas en escritorio); el Gotchi ataca solo. La lógica vive en game/expedition.ts.
 import { useEffect, useRef, useState } from 'react';
-import { drawCreature, SIZE } from '@/sprites/engine';
+import { fitArt, formArt, formOf, type Form } from '@/sprites/forms';
 import { getArt } from '@/sprites/items';
 import { speciesOf } from '@/game/engine';
 import { MAPS, type MapDef, type MapId } from '@/game/maps';
@@ -99,39 +99,8 @@ function silhouette(src: HTMLCanvasElement): HTMLCanvasElement {
   return c;
 }
 
-const luma = (p: string) => parseInt(p.slice(1, 3), 16) + parseInt(p.slice(3, 5), 16) + parseInt(p.slice(5, 7), 16);
-
-/** Reduce a la mitad: de cada bloque de 2x2 conserva el color más oscuro (mantiene el contorno). */
-function halve(w: number, h: number, pixels: Px) {
-  const nw = Math.floor(w / 2);
-  const nh = Math.floor(h / 2);
-  const out: Px = new Array(nw * nh).fill(null);
-  for (let y = 0; y < nh; y++) {
-    for (let x = 0; x < nw; x++) {
-      const block = [pixels[y * 2 * w + x * 2], pixels[y * 2 * w + x * 2 + 1], pixels[(y * 2 + 1) * w + x * 2], pixels[(y * 2 + 1) * w + x * 2 + 1]].filter(Boolean) as string[];
-      if (block.length >= 2) out[y * nw + x] = block.sort((a, b) => luma(a) - luma(b))[0];
-    }
-  }
-  return { w: nw, h: nh, pixels: out };
-}
-
-function trim(w: number, h: number, pixels: Px) {
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (!pixels[y * w + x]) continue;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y);
-      y1 = Math.max(y1, y);
-    }
-  }
-  const nw = x1 - x0 + 1;
-  const nh = y1 - y0 + 1;
-  const out: Px = [];
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push(pixels[y * w + x]);
-  return { w: nw, h: nh, pixels: out };
-}
+/** Ancho y alto máximos del Gotchi en la arena según su forma. */
+const PLAYER_BOX: Record<Form, [number, number]> = { 1: [32, 26], 2: [42, 34], 3: [52, 42] };
 
 function makeImg(w: number, h: number, pixels: Px): Img {
   const c = toCanvas(w, h, pixels);
@@ -295,10 +264,9 @@ export function Expedition({ speciesId, level, mapId = 'normal', onFinish }: { s
     }
 
     // Imágenes
-    const raw = drawCreature(speciesOf(speciesId)) as { pixels: Px };
-    const t = trim(SIZE, SIZE, raw.pixels);
-    const half = halve(t.w, t.h, t.pixels);
-    const player = makeImg(half.w, half.h, half.pixels);
+    const form = formOf(level);
+    const fit = fitArt(formArt(speciesId, form), ...PLAYER_BOX[form]);
+    const player = makeImg(fit.w, fit.h, fit.pixels);
     const bossImgs = map.art.boss.map((id) => enemyArt(id));
     // Sprites de los enemigos de este mapa (el resto de tipos no aparece aquí)
     const enemyImg: Partial<Record<EnemyKind, Img>> = { boss: bossImgs[0] };

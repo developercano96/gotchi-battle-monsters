@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Tamagotchi con mascotas gotchi y, más adelante, combates asíncronos entre jugadores.",
   "scripts": {
+    "evolutions": "node scripts/make-evolutions.mjs",
     "sprites:sheet": "node scripts/render-sheet.mjs out/sheet.png 4",
     "dev": "next dev",
     "build": "next build",

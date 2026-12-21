@@ -23,6 +23,9 @@ npm run typecheck
 - El tiempo sigue pasando con la app cerrada (tope de 12 h al volver).
 - ⚙️ **Opciones de prueba**: acelerar el tiempo (×60, ×600, ×3600), forzar situaciones y elegir Gotchi.
 
+## Evoluciones
+Cada Gotchi tiene 3 formas y evoluciona por nivel: la 2ª en el 8 y la 3ª en el 18 (`src/sprites/forms.ts`). El arte sale de los bocetos por script de `design/evoluciones` y se convierte a `src/sprites/evolutions.js` con `npm run evolutions`.
+
 ## Animación
 Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **transformándolos** fotograma a fotograma (salto, aplastamiento, balanceo, giro) con muestreo de vecino más cercano, y dibuja encima objetos y efectos. Así los 30 Gotchi se animan sin redibujarlos. Se renderiza en un canvas de 96×80 a ~12 fps.
 
@@ -65,7 +68,7 @@ Los sprites son estáticos; el animador (`src/sprites/animator.ts`) los mueve **
 - `scripts/`: `render-sheet.mjs` (hoja PNG de los Gotchi, `npm run sprites:sheet`), `render-items.mjs` y `make-icons.mjs`.
 
 ## Pendiente
-- Evolución según los cuidados, sonido.
+- Sonido.
 - **Notificaciones push** (hambre, caca, enfermedad), junto con el backend de la fase 2: la app calcula con el motor
   cuándo ocurrirá cada evento y envía al servidor esas horas más la suscripción Web Push (claves VAPID); el servidor
   las guarda (Neon) y avisa a su hora, recalculando cuando el usuario abre la app. En iPhone exige iOS 16.4+ con la app

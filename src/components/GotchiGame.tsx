@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CREATURES, TYPES } from '@/sprites/creatures';
+import { FORM_LEVELS, formOf, type Form } from '@/sprites/forms';
 import type { ActionKind, StageAction } from '@/sprites/animator';
 import {
   advance,
@@ -11,6 +12,7 @@ import {
   levelCoins,
   levelOf,
   levelProgress,
+  xpAt,
   CALL_TEXT,
   canExplore,
   canPlay,
@@ -45,13 +47,12 @@ import { ItemIcon } from './ItemIcon';
 
 type Modal = null | 'status' | 'food' | 'toys' | 'explore' | 'debug' | 'gotchis' | 'account';
 const SPEEDS = [1, 60, 600, 3600];
-const STAGE_SCALE = { Cría: 0.7, Joven: 0.85, Adulto: 1 } as const;
 
 export function GotchiGame() {
   const [pet, setPet] = useState<Pet | null>(null);
   const [speed, setSpeed] = useState(1);
   const [modal, setModal] = useState<Modal>(null);
-  const [levelModal, setLevelModal] = useState<{ level: number; coins: number; name: string } | null>(null);
+  const [levelModal, setLevelModal] = useState<{ level: number; coins: number; name: string; speciesId: number; evolved: Form | null } | null>(null);
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const [anim, setAnim] = useState<StageAction | null>(null);
   // Sustituir al Gotchi actual pierde la partida: siempre se confirma.
@@ -300,9 +301,10 @@ export function GotchiGame() {
     let coins = 0;
     for (let l = a + 1; l <= b; l++) coins += levelCoins(l);
     commitWallet(addCoins(walletRef.current, coins));
-    setLevelModal({ level: b, coins, name: speciesOf(after.speciesId).name });
+    const evolved = formOf(b) > formOf(a) ? formOf(b) : null;
+    setLevelModal({ level: b, coins, name: speciesOf(after.speciesId).name, speciesId: after.speciesId, evolved });
     navigator.vibrate?.([20, 40, 20, 40, 60]);
-    return `⭐ ¡Nivel ${b}! +${coins} monedas.`;
+    return `⭐ ¡Nivel ${b}! +${coins} monedas.${evolved ? ' ¡Ha evolucionado!' : ''}`;
   };
 
   /** Aplica una acción al Gotchi y devuelve su resultado (la animación la elige quien llama). */
@@ -544,7 +546,7 @@ export function GotchiGame() {
         <Stage
           state={{
             speciesId: pet.speciesId,
-            scale: STAGE_SCALE[stage],
+            form: formOf(levelOf(pet.xp)),
             sleeping: pet.sleeping,
             sick: pet.sick,
             alive: pet.alive,
@@ -682,7 +684,7 @@ export function GotchiGame() {
               const isActive = i === roster.active;
               return (
                 <button key={i} className={`slot ${isActive ? 'on' : ''}`} onClick={() => switchTo(i)} disabled={isActive}>
-                  <Sprite speciesId={s.pet.speciesId} className="slot-sprite" />
+                  <Sprite speciesId={s.pet.speciesId} form={formOf(lv)} className="slot-sprite" />
                   <div className="slot-body">
                     <b>{sp.name}</b>
                     <span className="slot-sub">
@@ -784,9 +786,13 @@ export function GotchiGame() {
       )}
 
       {levelModal && (
-        <Sheet title="¡Subes de nivel!" onClose={() => setLevelModal(null)}>
+        <Sheet title={levelModal.evolved ? '¡Ha evolucionado!' : '¡Subes de nivel!'} onClose={() => setLevelModal(null)}>
           <div className="levelup">
-            <div className="levelup-star" aria-hidden>⭐</div>
+            {levelModal.evolved ? (
+              <Sprite speciesId={levelModal.speciesId} form={levelModal.evolved} className="levelup-sprite" />
+            ) : (
+              <div className="levelup-star" aria-hidden>⭐</div>
+            )}
             <p className="levelup-lvl">{levelModal.name} ha llegado al <b>nivel {levelModal.level}</b></p>
             <p className="levelup-prize">Premio: <Coin /> <b>+{levelModal.coins}</b> monedas</p>
             <button className="btn primary wide" onClick={() => setLevelModal(null)}>
@@ -803,6 +809,10 @@ export function GotchiGame() {
           <dl className="kv">
             <dt>Etapa</dt>
             <dd>{stage}</dd>
+            <dt>Forma</dt>
+            <dd>
+              {formOf(xpInfo.lvl)}ª de 3{formOf(xpInfo.lvl) < 3 ? ` · la siguiente, en el nivel ${FORM_LEVELS[formOf(xpInfo.lvl) - 1]}` : ''}
+            </dd>
             <dt>Edad</dt>
             <dd>{ageLabel(pet.ageMs)}</dd>
             <dt>Peso</dt>
@@ -817,7 +827,7 @@ export function GotchiGame() {
             <dd>{pet.sick ? 'Sí 🤒' : 'No'}</dd>
           </dl>
           <p className="muted">
-            Los errores de cuidado (no atender una llamada en 30 min) afectarán a la evolución cuando la añadamos.
+            Cada Gotchi evoluciona al llegar a los niveles {FORM_LEVELS[0]} y {FORM_LEVELS[1]}.
           </p>
         </Sheet>
       )}
@@ -846,6 +856,15 @@ export function GotchiGame() {
             <button className="chip" onClick={() => force({ happiness: 10 })}>Tristeza</button>
             <button className="chip" onClick={() => force({ callKind: 'mischief', callSince: pet.ageMs })}>Travesura</button>
             <button className="chip" onClick={() => force({ ageMs: pet.ageMs + 12 * HOUR })}>+12 h de edad</button>
+          </div>
+
+          <h3>Evolución</h3>
+          <div className="chips">
+            {[1, ...FORM_LEVELS].map((lvl, i) => (
+              <button key={lvl} className={`chip ${formOf(xpInfo.lvl) === i + 1 ? 'on' : ''}`} onClick={() => force({ xp: xpAt(lvl) })}>
+                {i + 1}ª forma (Nv {lvl})
+              </button>
+            ))}
           </div>
 
           <h3>Economía</h3>

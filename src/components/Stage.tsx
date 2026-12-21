@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { renderStage, STAGE_H, STAGE_W, type StageState } from '@/sprites/animator';
+import { renderStage, RES, STAGE_H, STAGE_W, type StageState } from '@/sprites/animator';
 
 const FRAME_MS = 80; // ~12 fps: el movimiento "a saltos" encaja con el pixel art y gasta poca batería
 
@@ -16,7 +16,7 @@ export function Stage({ state, onActionDone }: { state: StageState; onActionDone
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
     if (!ctx) return;
-    const img = ctx.createImageData(STAGE_W, STAGE_H);
+    const img = ctx.createImageData(STAGE_W * RES, STAGE_H * RES);
     let raf = 0;
     let last = 0;
     const loop = (t: number) => {
@@ -31,5 +31,5 @@ export function Stage({ state, onActionDone }: { state: StageState; onActionDone
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  return <canvas ref={canvasRef} width={STAGE_W} height={STAGE_H} className="stage" aria-hidden />;
+  return <canvas ref={canvasRef} width={STAGE_W * RES} height={STAGE_H * RES} className="stage" aria-hidden />;
 }
